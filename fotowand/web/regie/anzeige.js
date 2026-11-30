@@ -5,7 +5,7 @@ export function createDisplayPanel({ root, onLogin }) {
   const find = (selector) => root.querySelector(selector);
   const form = find(".felder");
   const places = find("[data-ort]");
-  let place = "haupt";
+  let place = "1";
   let latest = 0;
   let sending = Promise.resolve(); // Änderungen nacheinander, damit keine die andere überholt
 
@@ -35,9 +35,10 @@ export function createDisplayPanel({ root, onLogin }) {
   const post = (url, body) =>
     call(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-  function option(name) {
+  function option(value, label) {
     const element = document.createElement("option");
-    element.value = element.textContent = name;
+    element.value = value;
+    element.textContent = label;
     return element;
   }
 
@@ -58,7 +59,8 @@ export function createDisplayPanel({ root, onLogin }) {
     const mine = ++latest;
     const info = await call(`/api/anzeige${query()}`);
     if (!info || mine !== latest) return;
-    places.replaceChildren(...info.orte.map(option));
+    places.replaceChildren(...info.orte.map((id) => option(id, info.namen[id])));
+    place = info.ort;
     places.value = place;
     for (const [key, value] of Object.entries(info.werte)) {
       const field = form.elements[key];
@@ -125,7 +127,7 @@ export function createDisplayPanel({ root, onLogin }) {
     await preset("speichern", input.value.trim());
     input.value = "";
   });
-  confirmTwice(find("[data-zuruecksetzen]"), "Diesen Ort auf config.toml zurücksetzen", async () => {
+  confirmTwice(find("[data-zuruecksetzen]"), "Dieses Display auf config.toml zurücksetzen", async () => {
     message();
     if (await post("/api/anzeige", { ort: place, werte: null })) await load();
   });

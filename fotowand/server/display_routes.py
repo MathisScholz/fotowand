@@ -7,7 +7,7 @@ import anyio
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
-from fotowand.config import ConfigError
+from fotowand.config import STANDARD_ORT, ConfigError, ort_id, ort_name
 from fotowand.server.display_settings import KEYS, MAX_LOGO_BYTES
 
 
@@ -36,15 +36,17 @@ def add_display_routes(app: FastAPI, wall, require_operator) -> None:
         return {"ok": True}
 
     @app.get("/api/anzeige", dependencies=guard)
-    async def current(ort: str = "haupt"):
+    async def current(ort: str = STANDARD_ORT):
+        ort = ort_id(ort)
         settings = asdict(wall.anzeige(ort))
         logo = wall.logo(ort)
         places = {
-            "haupt", *wall.config.orte, *wall.display.active_places(),
+            "1", "2", *wall.config.orte, *wall.display.active_places(),
             *(client.place for client in wall.hub.displays()),
         }
         return {
             "orte": sorted(places),
+            "namen": {place: ort_name(place) for place in places},
             "ort": ort,
             "werte": {key: settings[key] for key in KEYS},
             "logo": f"/logo/{quote(ort, safe='')}?v={logo.stat().st_mtime_ns}" if logo else "",

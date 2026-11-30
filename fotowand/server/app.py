@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from fotowand.config import MODI, ConfigError, data_folder, load_config
+from fotowand.config import MODI, STANDARD_ORT, ConfigError, data_folder, load_config, ort_id, ort_name
 from fotowand.filter import tuning
 from fotowand.filter.photo import find_photos
 from fotowand.server.dashboard import add_dashboard
@@ -169,12 +169,12 @@ class Wall:
                 "Filterwerte aus der Regie sind aktiv. Änderungen an diesen Werten in config.toml "
                 "wirken erst nach „Zurücksetzen“ im Reiter Filter."
             )
-        for place in ["haupt", *self.config.orte]:
+        for place in dict.fromkeys(["1", "2", *self.config.orte]):
             name = self.config.ort(place).logo
             hint = f"Logo nicht gefunden oder kein Bild: {name}"
             if name and not self.display.has_uploaded_logo_entry(place) and not self.logo(place) and hint not in hints:
                 hints.append(hint)
-        changed = self.display.active_places()
+        changed = [ort_name(place) for place in self.display.active_places()]
         if self.display.error:
             hints.append(self.display.error)
         elif changed:
@@ -200,7 +200,9 @@ class Wall:
                 "warten": len(waiting),
                 "aussortiert": self.rejected_count,
                 "warteschlange": max((c.queue for c in displays), default=0),
-                "anzeigen": [{"ort": c.place, "warteschlange": c.queue} for c in displays],
+                "anzeigen": [
+                    {"ort": c.place, "name": ort_name(c.place), "warteschlange": c.queue} for c in displays
+                ],
                 "hinweise": hints,
             },
         }
@@ -368,9 +370,9 @@ def create_app(
                 await socket.close()
 
     @app.websocket("/ws/display")
-    async def display_socket(socket: WebSocket, ort: str = "haupt"):
+    async def display_socket(socket: WebSocket, ort: str = STANDARD_ORT):
         await socket.accept()
-        client = Client("anzeige", ort[:40])
+        client = Client("anzeige", ort_id(ort[:40]))
         await serve(socket, client, lambda: wall.display_state(client.place))
 
     @app.websocket("/ws/regie")

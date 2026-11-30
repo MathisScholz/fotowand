@@ -62,7 +62,7 @@
     <div class="karten"></div>
   </section>
   <section id="anzeige" hidden>
-    <label class="feld">Ort<select data-ort></select></label>
+    <label class="feld">Display<select data-ort></select></label>
     <p data-meldung role="alert"></p>
     <form class="felder">
       <label class="feld">Darstellung<select name="layout">
@@ -90,14 +90,14 @@
       <button type="button" data-logo-weg>Logo entfernen</button>
     </div>
     <h2>Voreinstellungen</h2>
-    <p class="hinweis">Speichert die Einstellungen dieses Orts, z. B. „Einlass“, „Party“, „Abschluss“.</p>
+    <p class="hinweis">Speichert die Einstellungen dieses Displays, z. B. „Einlass“, „Party“, „Abschluss“.</p>
     <form class="knoepfe" data-speichern>
       <input data-name type="text" maxlength="40" placeholder="Name" aria-label="Name der Voreinstellung" required>
       <button>Speichern</button>
     </form>
     <ul data-vorlagen></ul>
     <h2>Zurücksetzen</h2>
-    <button type="button" data-zuruecksetzen>Diesen Ort auf config.toml zurücksetzen</button>
+    <button type="button" data-zuruecksetzen>Dieses Display auf config.toml zurücksetzen</button>
   </section>
 </main>
 <script type="module" src="/static/regie/regie.js"></script>

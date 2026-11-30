@@ -80,6 +80,7 @@ logo = ""
 # So viele wartende neue Bilder werden höchstens groß gezeigt
 max_gross = 12
 
-# Abweichungen für einen Ort, aufgerufen mit /display?ort=foyer
-# [orte.foyer]
+# Abweichungen für Display 2, aufgerufen mit /display?ort=2
+# (Display 1 ist /display und nutzt die Werte aus [anzeige], außer es gibt [orte.1])
+# [orte.2]
 # layout = "einzel"

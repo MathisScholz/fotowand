@@ -32,7 +32,7 @@ def test_overlay_per_place_and_reset(env):
     assert settings.effective(config, "haupt").titel == "Aus Regie"
     assert settings.effective(config, "haupt").standzeit == 9.0
     assert settings.effective(config, "foyer").titel == "Aus Datei"
-    assert settings.active_places() == ["haupt"]
+    assert settings.active_places() == ["1"]
     assert DisplaySettings(data).effective(config, "haupt").layout == "polaroid"
     settings.reset_place("haupt")
     assert settings.effective(config, "haupt") == config.ort("haupt") and settings.active_places() == []

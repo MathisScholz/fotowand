@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from fotowand.config import AnzeigeConfig, ConfigError, check_section
+from fotowand.config import AnzeigeConfig, ConfigError, check_section, ort_id
 
 FILE = "anzeige-einstellungen.json"
 KEYS = (
@@ -79,7 +79,7 @@ class DisplaySettings:
             return
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            places = {_check_name(k, "Ort"): _check_overlay(v) for k, v in data["orte"].items()}
+            places = {ort_id(_check_name(k, "Ort")): _check_overlay(v) for k, v in data["orte"].items()}
             presets = {_check_name(k, "Name"): _check_values(v) for k, v in data["vorlagen"].items()}
         except Exception as error:  # wird bei jedem Stand gelesen und darf nie scheitern
             self.error = f"{FILE} ist fehlerhaft, es gilt config.toml: {error}"
@@ -118,6 +118,7 @@ class DisplaySettings:
     # --- Abfragen ---
 
     def effective(self, config, place: str) -> AnzeigeConfig:
+        place = ort_id(place)
         base = config.ort(place)
         with self._lock:
             self._refresh()
@@ -125,6 +126,7 @@ class DisplaySettings:
         return check_section(AnzeigeConfig, values, "anzeige", base)
 
     def logo(self, config, config_dir: Path, place: str) -> Path | None:
+        place = ort_id(place)
         with self._lock:
             self._refresh()
             uploaded = self._places.get(place, {}).get("logo")
@@ -136,6 +138,7 @@ class DisplaySettings:
         return path if path and path.suffix.lower() in LOGO_TYPES and path.is_file() else None
 
     def has_uploaded_logo_entry(self, place: str) -> bool:
+        place = ort_id(place)
         with self._lock:
             self._refresh()
             return "logo" in self._places.get(place, {})
@@ -153,14 +156,14 @@ class DisplaySettings:
     # --- Änderungen ---
 
     def set_place(self, place: str, values) -> None:
-        _check_name(place, "Ort")
+        place = ort_id(_check_name(place, "Ort"))
         checked = _check_values(values)
         with self._lock:
             self._refresh()
             self._change(place, {**self._places.get(place, {}), **checked})
 
     def reset_place(self, place: str) -> None:
-        _check_name(place, "Ort")
+        place = ort_id(_check_name(place, "Ort"))
         with self._lock:
             self._refresh()
             self._change(place, None)
@@ -189,7 +192,7 @@ class DisplaySettings:
                 self._write()
 
     def set_logo(self, place: str, content: bytes) -> None:
-        _check_name(place, "Ort")
+        place = ort_id(_check_name(place, "Ort"))
         if len(content) > MAX_LOGO_BYTES:
             raise ConfigError("Das Logo ist größer als 5 MB.")
         try:
@@ -217,7 +220,7 @@ class DisplaySettings:
             self._change(place, {**self._places.get(place, {}), "logo": name})
 
     def remove_logo(self, place: str) -> None:
-        _check_name(place, "Ort")
+        place = ort_id(_check_name(place, "Ort"))
         with self._lock:
             self._refresh()
             self._change(place, {**self._places.get(place, {}), "logo": ""})

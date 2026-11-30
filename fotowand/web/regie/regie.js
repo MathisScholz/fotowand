@@ -120,7 +120,7 @@ function render(next) {
   $("pause").setAttribute("aria-pressed", state.pause);
   $("logo").setAttribute("aria-pressed", state.nur_logo);
   const s = state.status;
-  const displays = s.anzeigen.length ? s.anzeigen.map((a) => a.ort).join(", ") : "keine";
+  const displays = s.anzeigen.length ? s.anzeigen.map((a) => a.name).join(", ") : "keine";
   $("status").textContent =
     `Filter ${s.filter} · ${s.bilder} gezeigt · ${s.warten} warten · ${s.aussortiert} aussortiert · ` +
     `Warteschlange ${s.warteschlange} · Anzeigen: ${displays}`;

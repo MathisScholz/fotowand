@@ -187,7 +187,7 @@ def test_operator_sees_displays_queue_and_rejected_count(setup):
             display.send_json({"warteschlange": 7})
             display.send_text("kein json")
             state = until(regie, lambda s: s["status"]["warteschlange"] == 7)
-            assert state["status"]["anzeigen"] == [{"ort": "foyer", "warteschlange": 7}]
+            assert state["status"]["anzeigen"] == [{"ort": "2", "name": "Display 2", "warteschlange": 7}]
         until(regie, lambda s: s["status"]["anzeigen"] == [])
 
 
@@ -377,7 +377,7 @@ def test_display_menu_changes_reach_the_display_at_once(setup):
         assert anzeige(client, ort="haupt", werte={"layout": "polaroid", "titel": "Neu"}).status_code == 200
         until(display, lambda s: s["einstellungen"]["layout"] == "polaroid")
         info = client.get("/api/anzeige", params={"ort": "haupt"}).json()
-        assert info["aktiv"] is True and info["werte"]["titel"] == "Neu" and {"haupt", "foyer"} <= set(info["orte"])
+        assert info["aktiv"] is True and info["werte"]["titel"] == "Neu" and {"1", "2"} <= set(info["orte"])
         assert anzeige(client, ort="haupt", werte={"layout": "x"}).status_code == 400
         assert anzeige(client, ort="haupt", werte=None).status_code == 200
         until(display, lambda s: s["einstellungen"]["titel"] == "Fest")
@@ -405,7 +405,7 @@ def test_display_menu_presets_and_logo(setup):
     sign_of_life(root, age=1)
     with client.websocket_connect("/ws/regie") as regie:
         hints = until(regie, lambda s: s["status"]["hinweise"])["status"]["hinweise"]
-        assert "foyer" in hints[0] and "haupt" in hints[0]
+        assert "Display 1" in hints[0] and "Display 2" in hints[0]
     assert client.delete("/api/anzeige/logo?ort=haupt").status_code == 200
     assert client.get("/logo/haupt").status_code == 404
 
