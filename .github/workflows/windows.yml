@@ -1,0 +1,42 @@
+# Prüft die Fotowand auf Windows. Läuft bei Änderungen am Zweig "windows" oder von Hand.
+name: Windows
+
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Einrichten
+        run: uv sync --locked
+      - name: Tests
+        run: uv run --offline pytest -q
+      - name: Selbsttest
+        if: success() || failure()
+        run: uv run --offline fotowand selbsttest
+      - name: start.bat
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $p = Start-Process cmd -ArgumentList '/c', 'start.bat < NUL > startbat.log 2>&1' -PassThru
+          $ok = $false
+          foreach ($i in 1..90) {
+            try {
+              if ((Invoke-WebRequest http://127.0.0.1:8000/display -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200) { $ok = $true; break }
+            } catch { Start-Sleep 1 }
+          }
+          Start-Sleep 10
+          taskkill /T /F /PID $p.Id
+          Write-Host "--- Startfenster ---"; Get-Content startbat.log -Encoding utf8
+          Write-Host "--- filter.log ---"; Get-Content data/logs/filter.log -Encoding utf8 -ErrorAction SilentlyContinue | Select-Object -Last 20
+          if (-not $ok) { Write-Error "start.bat: Anzeige nicht erreichbar"; exit 1 }
+          if (-not (Test-Path data/logs/filter.lebt)) { Write-Error "start.bat: Filter läuft nicht"; exit 1 }

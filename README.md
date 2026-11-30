@@ -4,10 +4,14 @@ Fotos von der Speicherkarte erscheinen nach kurzer Zeit animiert auf einer oder 
 
 ## Einmalig einrichten (mit Internet)
 
+**Windows:** ausführliche Anleitung in [WINDOWS.md](WINDOWS.md).
+
 1. `uv` installieren: <https://docs.astral.sh/uv/getting-started/installation/>
 2. Im Projektordner: `uv sync`
 
 Danach wird kein Internet mehr gebraucht.
+
+Prüfen, ob alles funktioniert: `uv run --offline fotowand selbsttest`
 
 ## Starten
 
