@@ -16,7 +16,7 @@ const LAYOUTS = { hero: heroLayout, einzel: singleLayout, reihen: rowsLayout, po
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), wrap = $("wrap"), layer = $("layer"), cover = $("cover");
 const params = new URLSearchParams(location.search);
-const place = params.get("ort") || "haupt";
+const place = params.get("ort") || "1";
 const queue = new Queue();
 const loader = new Loader();
 

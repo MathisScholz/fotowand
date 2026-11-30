@@ -21,8 +21,9 @@ Doppelklick auf `start.command` (Mac) oder `start.bat` (Windows). Das Fenster ze
 
 ## Anzeigen
 
-- Am Laptop: `http://localhost:8000/display`, dann Taste **F** (Vollbild).
-- Zweiter Standort: Rechner mit Browser per Netzwerkkabel ins selbe Netz, Adresse wie im Startfenster angezeigt (bei mehreren Netzwerken die des Kabels), z. B. `http://192.168.1.10:8000/display?ort=foyer`.
+- Beide Displays sind auch über die **IP-Adresse** des Laptops erreichbar, von jedem Rechner im selben Netz. Das Startfenster zeigt die Adressen: `http://<Adresse>:8000/display` und `…/display?ort=2`.
+- **Display 1** am Laptop: `http://localhost:8000/display`, dann Taste **F** (Vollbild).
+- **Display 2** (zweiter Standort): Rechner mit Browser per Netzwerkkabel ins selbe Netz, Adresse wie im Startfenster angezeigt (bei mehreren Netzwerken die des Kabels), z. B. `http://192.168.1.10:8000/display?ort=2`.
 - Dem Laptop im Router eine **feste IP-Adresse** geben, sonst ändert sich die Adresse.
 - Energiesparen und Bildschirmschoner am Anzeige-Rechner abschalten.
 - `?sim=1` an der Adresse zeigt Testbilder ohne Fotos (Taste 1: ein Bild, C: zwölf).
@@ -47,7 +48,7 @@ Wer die Anzeige-Adresse im selben Netz kennt, kann die gezeigten Fotos sehen. Am
 
 Alles steht kommentiert in `config.toml`. Änderungen wirken sofort, ohne Neustart (außer `port`, `pin`, `daten`). Bei einem Tippfehler gelten die bisherigen Werte weiter, die Regie zeigt einen Hinweis.
 
-- Aussehen je Standort: Abschnitt `[orte.foyer]` (Layout `hero`, `einzel`, `reihen`, `polaroid` oder `diashow`, Titel, Farben, Logo als Dateipfad), oder bequemer in der Regie.
+- Aussehen je Display: Abschnitt `[orte.2]` (bzw. `[orte.1]`) (Layout `hero`, `einzel`, `reihen`, `polaroid` oder `diashow`, Titel, Farben, Logo als Dateipfad), oder bequemer in der Regie.
 - Filter zu streng oder zu locker: `[filter]`.
 - **Notfall, Filter taugt nicht:** `vorauswahl = false` und in der Regie auf „Halbautomatisch“.
 

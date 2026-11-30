@@ -170,13 +170,14 @@ def _filter(args) -> None:
 
 
 def _print_addresses(port: int) -> None:
-    print(f"Anzeige an diesem Laptop: http://localhost:{port}/display")
+    print(f"Display 1 (an diesem Laptop): http://localhost:{port}/display")
     found = lan_addresses()
     if not found:
         print("Kein Netzwerk gefunden: Anzeigen und Regie gehen nur an diesem Laptop.")
     for name, address in found:
         print(f"Netzwerk „{name}“:")
-        print(f"  Zweite Anzeige: http://{address}:{port}/display?ort=foyer")
+        print(f"  Display 1: http://{address}:{port}/display")
+        print(f"  Display 2: http://{address}:{port}/display?ort=2")
         print(f"  Regie: http://{address}:{port}/regie")
 
 
@@ -243,7 +244,8 @@ def _serve(args) -> None:
     if args.host == "0.0.0.0":
         _print_addresses(port)
     else:
-        print(f"Anzeige: http://{args.host}:{port}/display")
+        print(f"Display 1: http://{args.host}:{port}/display")
+        print(f"Display 2: http://{args.host}:{port}/display?ort=2")
         print(f"Regie: http://{args.host}:{port}/regie")
     print(f"PIN für die Regie: {app.state.pin}", flush=True)
     with lock:

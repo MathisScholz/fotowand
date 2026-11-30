@@ -68,7 +68,21 @@ class AppConfig:
     orte: dict[str, AnzeigeConfig]
 
     def ort(self, name: str) -> AnzeigeConfig:
-        return self.orte.get(name, self.anzeige)
+        return self.orte.get(ort_id(name), self.anzeige)
+
+
+STANDARD_ORT = "1"
+ALTE_NAMEN = {"haupt": "1", "foyer": "2"}  # frühere Bezeichnungen bleiben gültig
+
+
+def ort_id(name: str) -> str:
+    """Kennung eines Displays, wie sie in der Adresse steht: "1", "2" oder ein eigener Name."""
+    numbered = re.fullmatch(r"Display (\d+)", name)
+    return numbered.group(1) if numbered else ALTE_NAMEN.get(name, name) or STANDARD_ORT
+
+
+def ort_name(id: str) -> str:
+    return f"Display {id}" if id.isdigit() else id
 
 
 VARIANTEN = ("ganz", "ausschnitt")
@@ -151,12 +165,17 @@ def load_config(path: Path) -> AppConfig:
     anzeige = check_section(AnzeigeConfig, data.get("anzeige", {}), "anzeige")
     places = data.get("orte", {})
     if not isinstance(places, dict):
-        raise ConfigError("orte muss aus Abschnitten wie [orte.foyer] bestehen")
+        raise ConfigError("orte muss aus Abschnitten wie [orte.2] bestehen")
+    displays: dict[str, AnzeigeConfig] = {}
+    for name, value in places.items():
+        if ort_id(name) in displays:
+            raise ConfigError(f"[orte.{name}]: {ort_name(ort_id(name))} ist doppelt eingetragen")
+        displays[ort_id(name)] = check_section(AnzeigeConfig, value, f"orte.{name}", anzeige)
     return AppConfig(
         check_section(FilterConfig, data.get("filter", {}), "filter"),
         check_section(ServerConfig, data.get("server", {}), "server"),
         anzeige,
-        {name: check_section(AnzeigeConfig, value, f"orte.{name}", anzeige) for name, value in places.items()},
+        displays,
     )
 
 
