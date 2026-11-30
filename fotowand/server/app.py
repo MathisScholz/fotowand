@@ -4,6 +4,7 @@ import logging
 import secrets
 import shutil
 import time
+from collections import deque
 from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from pathlib import Path
@@ -18,16 +19,19 @@ from pydantic import BaseModel
 
 from fotowand.config import MODI, STANDARD_ORT, ConfigError, data_folder, load_config, ort_id, ort_name
 from fotowand.filter import tuning
-from fotowand.filter.photo import find_photos
+from fotowand.filter.photo import scan_photos
 from fotowand.server.dashboard import add_dashboard
 from fotowand.server.display_routes import add_display_routes
 from fotowand.server.display_settings import DisplaySettings
+from fotowand.server import hub
 from fotowand.server.hub import Client, Hub
 from fotowand.server.library import KINDS, Library
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 COOKIE = "regie"
 WISH_SECONDS = 60
+KEPT_WISHES = 5
+COUNT_EVERY_S = 3.0  # Aussortierte zählen: bei tausenden nicht bei jedem Durchlauf
 QUIET_AGE = 3600.0  # so alt meldet der Stand nachträglich gezeigte Fotos
 HEARTBEAT = 5.0
 SEND_TIMEOUT = 10.0
@@ -68,6 +72,8 @@ class Wall:
         self.wish: dict | None = None  # "Als Nächstes" aus der Regie
         self.rejected = self.data / "aussortiert"
         self.rejected_count = 0
+        self.counted_at = 0.0
+        self.wishes: deque[str] = deque(maxlen=KEPT_WISHES)
         self.pin = pin or self.config.server.pin or f"{secrets.randbelow(1_000_000):06d}"
         self.started = time.monotonic()
         self.hub = Hub()
@@ -94,8 +100,15 @@ class Wall:
 
     def tick(self) -> bool:
         changed = self.library.scan()
-        count = len(find_photos(self.rejected)) if self.rejected.is_dir() else 0
-        changed |= count != self.rejected_count
+        if time.monotonic() - self.counted_at >= COUNT_EVERY_S:
+            self.counted_at = time.monotonic()
+            changed |= self.count_rejected()
+        return changed
+
+    def count_rejected(self) -> bool:
+        since = self.library.day_start
+        count = len(tuning.rejected_photos(self.data, since)) if since else len(scan_photos(self.rejected))
+        changed = count != self.rejected_count
         self.rejected_count = count
         return changed
 
@@ -121,7 +134,18 @@ class Wall:
         # fortlaufend, auch über Server-Neustarts: daran erkennt die Anzeige einen neuen Wunsch
         number = max(int(time.time() * 1000), (self.wish or {}).get("nr", 0) + 1)
         self.wish = {"id": id, "w": entry.w, "h": entry.h, "nr": number, "since": time.monotonic()}
+        if id in self.wishes:
+            self.wishes.remove(id)
+        self.wishes.append(id)
         return True
+
+    def change_day(self, undo: bool = False) -> bool:
+        done = self.library.undo_new_day() if undo else (self.library.new_day() or True)
+        if done:
+            self.wishes.clear()
+            self.wish = None
+            self.count_rejected()
+        return done
 
     def _wish_state(self) -> dict | None:
         if not self.wish:
@@ -140,19 +164,27 @@ class Wall:
 
     def display_state(self, place: str) -> dict:
         settings = asdict(self.anzeige(place))
+        visible = self.library.visible()
+        window = visible[-settings["rotation"]:]
+        # Ausdrücklich gewünschte Fotos bleiben verfügbar, auch wenn sie nicht mehr rotieren
+        inside = {entry.id for entry in window}
+        wished = [self.library.get(id) for id in list(self.wishes) if id not in inside]
+        wished = [entry for entry in wished if entry and entry.status == "frei"]
         logo = self.logo(place)
         settings["logo"] = f"/logo/{quote(place, safe='')}?v={logo.stat().st_mtime_ns}" if logo else ""
         return {
             "typ": "stand",
-            "fotos": [self._photo(entry) for entry in self.library.entries("frei")],
+            "fotos": [self._photo(entry) for entry in [*wished, *window]],
+            "gesamt": len(visible),
             "pause": self.library.paused,
             "nur_logo": self.library.logo_only,
             "einstellungen": settings,
             "naechstes": self._wish_state(),
         }
 
-    def operator_state(self) -> dict:
-        shown = self.library.entries("frei")[::-1]
+    def operator_state(self, limit: int = 0) -> dict:
+        visible = self.library.visible()
+        shown = visible[::-1][: limit or hub.PAGE]
         waiting = self.library.entries("wartet")
         displays = self.hub.displays()
         filter_state = self.filter_state()
@@ -191,12 +223,13 @@ class Wall:
             "modus": self.library.mode,
             "pause": self.library.paused,
             "nur_logo": self.library.logo_only,
-            "wartet": [brief(e) for e in waiting],
+            "wartet": [brief(e) for e in waiting[: hub.PAGE]],
             "frei": [brief(e) for e in shown],
+            "tag_rueckgaengig": self.library.day_previous is not None,
             "status": {
                 "filter": filter_state,
                 "pruefung": self.recheck,
-                "bilder": len(shown),
+                "bilder": len(visible),
                 "warten": len(waiting),
                 "aussortiert": self.rejected_count,
                 "warteschlange": max((c.queue for c in displays), default=0),
@@ -307,6 +340,8 @@ def create_app(
             ok = library.remove(body.id)
         elif body.aktion == "naechstes" and body.id:
             ok = wall.show_next(body.id)
+        elif body.aktion in ("neuer_tag", "tag_zurueck"):
+            ok = wall.change_day(undo=body.aktion == "tag_zurueck")
         elif body.aktion == "modus" and body.wert in MODI:
             library.set_mode(body.wert)
         elif body.aktion == "pause" and isinstance(body.wert, bool):
@@ -344,8 +379,13 @@ def create_app(
             while True:
                 message = await socket.receive_text()
                 with suppress(ValueError, TypeError, KeyError, OverflowError):
-                    queue = int(json.loads(message)["warteschlange"])
-                    if client.role == "anzeige" and queue != client.queue:
+                    data = json.loads(message)
+                    if client.role == "regie":
+                        client.limit = max(hub.PAGE, min(int(data["gezeigt"]), 100_000))
+                        client.dirty.set()
+                        continue
+                    queue = int(data["warteschlange"])
+                    if queue != client.queue:
                         client.queue = queue
                         wall.hub.changed("regie")
 
@@ -381,6 +421,7 @@ def create_app(
         if not (_same_origin(socket.headers) and logged_in(socket.cookies)):
             await socket.close(code=4401)
             return
-        await serve(socket, Client("regie"), wall.operator_state)
+        client = Client("regie")
+        await serve(socket, client, lambda: wall.operator_state(client.limit))
 
     return app

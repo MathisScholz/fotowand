@@ -42,10 +42,17 @@
     <button id="all" class="pri">Alle freigeben</button>
     <p class="leer">Nichts wartet auf Freigabe.</p>
     <div class="karten"></div>
+    <p id="weitere" class="hinweis" hidden></p>
   </section>
   <section id="frei" hidden>
+    <div class="knoepfe">
+      <button type="button" id="newDay"></button>
+      <button type="button" id="undoDay" hidden>„Neuer Tag“ rückgängig machen</button>
+    </div>
+    <p class="hinweis">„Neuer Tag“ nimmt alle bisherigen Fotos von den Anzeigen und aus dieser Liste. Es wird nichts gelöscht.</p>
     <p class="leer">Noch keine Bilder auf der Leinwand.</p>
     <div class="karten"></div>
+    <button type="button" id="mehr" hidden>Ältere laden</button>
   </section>
   <section id="filter" hidden>
     <div class="vorgaben" role="group" aria-label="Voreinstellung"></div>
@@ -75,6 +82,7 @@
       <label class="feld">Standzeit pro Bild (Sekunden)<input name="standzeit" type="number" min="3" max="30" step="any"></label>
       <label class="feld">Neues Bild groß (Sekunden)<input name="hero_zeit" type="number" min="2" max="20" step="any"></label>
       <label class="feld">Höchstens so viele neue groß zeigen<input name="max_gross" type="number" min="1" max="200" step="1"></label>
+      <label class="feld">So viele der neuesten Fotos rotieren<input name="rotation" type="number" min="20" max="500" step="1"></label>
       <label class="feld">Titel<input name="titel" type="text" maxlength="200"></label>
       <label class="feld">Text vor dem ersten Foto<input name="untertitel" type="text" maxlength="200"></label>
       <label class="feld">Akzentfarbe<input name="akzent" type="color"></label>

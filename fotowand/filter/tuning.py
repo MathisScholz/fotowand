@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+from bisect import bisect_left, bisect_right
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +13,7 @@ from fotowand.config import ConfigError, FilterConfig, check_section, load_filte
 from fotowand.filter.faces import Face
 from fotowand.filter.judge import Analysis, Verdict, judge
 from fotowand.filter.metrics import Exposure
-from fotowand.filter.photo import BrokenPhoto, find_photos, load_photo
+from fotowand.filter.photo import BrokenPhoto, find_photos, load_photo, scan_photos
 from fotowand.filter.series import Shot, group_series, photo_hash, winner
 from fotowand.filter.service import append_series, move_file, read_series, remember, similar, write_output
 
@@ -158,28 +159,47 @@ def _old_id(path: Path, folder: Path) -> str:
     return "alt-" + hashlib.sha256(key).hexdigest()[:20]
 
 
-def rejected_photos(data: Path) -> list[Rejected]:
-    """Alle Fotos in aussortiert, neueste zuerst."""
+_records: dict[str, tuple[tuple[int, int], tuple]] = {}  # gelesene Messwerte, bis sich die Datei ändert
+
+
+def _all_records(data: Path) -> dict[str, tuple]:
+    """Dateiname in aussortiert -> (Datei mit Messwerten, Zeitpunkt, Inhalt)."""
     records = {}
-    for path in (data / "messwerte").glob("*.json"):
-        try:
-            datei, *rest = _read_record(path)
-            records[datei] = (path, path.stat().st_mtime, *rest)
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
+    try:
+        with os.scandir(data / "messwerte") as entries:
+            for entry in entries:
+                if not entry.name.endswith(".json"):
+                    continue
+                try:
+                    stat = entry.stat()
+                    signature = (stat.st_size, stat.st_mtime_ns)
+                    cached = _records.get(entry.path)
+                    if not cached or cached[0] != signature:
+                        cached = _records[entry.path] = (signature, _read_record(Path(entry.path)))
+                    datei, *rest = cached[1]
+                    records[datei] = (entry.path, stat.st_mtime, *rest)
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return records
+
+
+def rejected_photos(data: Path, since: float = 0.0) -> list[Rejected]:
+    """Fotos in aussortiert, neueste zuerst; mit since nur die seitdem aussortierten."""
+    records = _all_records(data)
     folder = data / "aussortiert"
     photos = []
-    for path in find_photos(folder) if folder.is_dir() else []:
-        known = records.get(path.name)
+    for path, _, mtime in scan_photos(folder):
+        known = records.get(os.path.basename(path))
         if known:
             record, when, name, reasons, analysis, phash, taken = known
-            photos.append(Rejected(record.stem, name, path, reasons, analysis, record, when, phash, taken))
-            continue
-        try:
-            when = path.stat().st_mtime
-        except OSError:
-            continue
-        photos.append(Rejected(_old_id(path, folder), path.name, path, [], None, None, when))
+            if when >= since:
+                record = Path(record)
+                photos.append(Rejected(record.stem, name, Path(path), reasons, analysis, record, when, phash, taken))
+        elif mtime / 1e9 >= since:
+            file = Path(path)
+            photos.append(Rejected(_old_id(file, folder), file.name, file, [], None, None, mtime / 1e9))
     return sorted(photos, key=lambda p: p.when, reverse=True)
 
 
@@ -218,10 +238,10 @@ def _verdict(photo: Rejected, cfg: FilterConfig) -> Verdict | None:
     return None
 
 
-def preview(data: Path, cfg: FilterConfig) -> dict:
+def preview(data: Path, cfg: FilterConfig, since: float = 0.0) -> dict:
     counted = passing = unknown = 0
     pictures = []
-    for photo in rejected_photos(data):
+    for photo in rejected_photos(data, since):
         accepted, reasons = None, photo.reasons
         if photo.record is None:
             unknown += 1
@@ -271,11 +291,13 @@ class Plan:
     unknown: int
 
 
-def plan(data: Path, cfg: FilterConfig) -> Plan:
+def plan(data: Path, cfg: FilterConfig, since: float = 0.0) -> Plan:
     """Welche aussortierten Fotos kämen jetzt durch? Je Serie nur eines, schon Gezeigtes nicht noch einmal."""
-    photos = rejected_photos(data)
+    photos = rejected_photos(data, since)
     result = Plan([], 0, 0, sum(photo.record is None for photo in photos))
-    shown = read_series(data)
+    # Nach Zeit sortiert: Verglichen wird nur mit dem, was ins Serienfenster fällt
+    shown = sorted(read_series(data), key=lambda item: item[0].time)
+    times = [other.time for other, _ in shown]
     candidates: dict[str, tuple[Rejected, Shot]] = {}
     for photo in photos:
         verdict = _verdict(photo, cfg)
@@ -286,7 +308,9 @@ def plan(data: Path, cfg: FilterConfig) -> Plan:
         except (BrokenPhoto, OSError):
             result.failed += 1
             continue
-        neighbour = next((name for other, name in shown if similar(shot, other, cfg)), None)
+        first = bisect_left(times, shot.time - cfg.serien_fenster_s)
+        last = bisect_right(times, shot.time + cfg.serien_fenster_s)
+        neighbour = next((name for other, name in shown[first:last] if similar(shot, other, cfg)), None)
         if neighbour:
             _mark(photo, f"Serie: Nachzügler zu {neighbour}")
             result.duplicates += 1

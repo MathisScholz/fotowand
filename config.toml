@@ -79,6 +79,8 @@ hintergrund = "#101114"
 logo = ""
 # So viele wartende neue Bilder werden höchstens groß gezeigt
 max_gross = 12
+# So viele der neuesten Fotos rotieren auf der Anzeige (20 bis 500)
+rotation = 200
 
 # Abweichungen für Display 2, aufgerufen mit /display?ort=2
 # (Display 1 ist /display und nutzt die Werte aus [anzeige], außer es gibt [orte.1])

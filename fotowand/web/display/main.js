@@ -9,7 +9,7 @@ import { createNextTracker } from "./next.js";
 import { Queue } from "./queue.js";
 import { startSimulator } from "./sim.js";
 
-const LIMIT = 200; // nur die neuesten Bilder werden gehalten und rotieren
+const SIM_LIMIT = 200; // nur für die Testbilder ohne Server
 const NEW_SECONDS = 120;
 const LAYOUTS = { hero: heroLayout, einzel: singleLayout, reihen: rowsLayout, polaroid: polaroidLayout, diashow: slideshowLayout };
 
@@ -129,12 +129,12 @@ function onState(state) {
   applySettings(state.einstellungen);
   paused = state.pause;
   logoOnly = state.nur_logo;
-  total = state.fotos.length;
+  total = state.gesamt; // der Server schickt nur die, die rotieren
   const wish = nextTracker.check(state.naechstes);
   // Gewünschte Fotos bleiben, auch wenn sie älter als die neuesten sind, und stehen vorn
   const held = nextTracker.kept().reverse();
   const chosen = held.flatMap((id) => state.fotos.filter((p) => p.id === id));
-  wanted = new Map([...chosen, ...state.fotos.slice(-LIMIT)].map((p) => [p.id, p]));
+  wanted = new Map([...chosen, ...state.fotos].map((p) => [p.id, p]));
   for (const photo of queue.all()) if (!wanted.has(photo.id)) forget(photo.id);
   if (wish) {
     if (queue.has(wish.id)) queue.promote(wish.id);
@@ -177,7 +177,7 @@ if (params.has("sim")) {
     loader.put(photo.id, urls);
     total++;
     show(photo, true);
-    for (const old of queue.all().slice(0, -LIMIT)) forget(old.id);
+    for (const old of queue.all().slice(0, -SIM_LIMIT)) forget(old.id);
   });
 } else {
   connection = connect(`/ws/display?ort=${encodeURIComponent(place)}`, onState, (status) => {

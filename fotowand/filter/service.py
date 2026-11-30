@@ -16,7 +16,7 @@ from PIL import Image
 
 from fotowand.config import FilterConfig
 from fotowand.filter.judge import analyse, judge
-from fotowand.filter.photo import BrokenPhoto, capture_time, find_photos, load_photo
+from fotowand.filter.photo import BrokenPhoto, capture_time, load_photo, scan_photos
 from fotowand.filter.report import VALUE_LABELS, result_values
 from fotowand.filter.series import Shot, group_series, photo_hash, winner
 
@@ -75,15 +75,8 @@ def series_line(shot: Shot, name: str) -> str:
     return json.dumps({"phash": shot.phash, "time": shot.time, "name": name}) + "\n"
 
 
-def read_series(data_dir: Path, limit: int | None = None) -> list[tuple[Shot, str]]:
-    """Schon Veröffentlichtes, neueste zuletzt. Keine Zeile darf einen Fehler auslösen.
-
-    Die Datei wird nie gekürzt: Beim erneuten Prüfen zählt die ganze Veranstaltung.
-    """
-    try:
-        lines = (data_dir / "serien.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
+def parse_series(lines) -> list[tuple[Shot, str]]:
+    """Keine Zeile darf einen Fehler auslösen."""
     published = []
     for line in lines:
         try:
@@ -93,7 +86,18 @@ def read_series(data_dir: Path, limit: int | None = None) -> list[tuple[Shot, st
                 published.append((shot, str(item["name"])))
         except Exception:
             continue
-    return published[-limit:] if limit else published
+    return published
+
+
+def read_series(data_dir: Path) -> list[tuple[Shot, str]]:
+    """Alles schon Veröffentlichte, neueste zuletzt.
+
+    Die Datei wird nie gekürzt: Beim erneuten Prüfen zählt die ganze Veranstaltung.
+    """
+    try:
+        return parse_series((data_dir / "serien.jsonl").read_text(encoding="utf-8", errors="replace").splitlines())
+    except OSError:
+        return []
 
 
 def append_series(data_dir: Path, shot: Shot, name: str) -> None:
@@ -142,7 +146,7 @@ class FilterService:
         # schon Veröffentlichtes, damit Nachzügler auch nach einem Neustart auffallen
         self._series_file = data_dir / "serien.jsonl"
         self._published: deque[tuple[Shot, str]] = deque(maxlen=PUBLISHED_KEPT)
-        self._series_size = -1
+        self._series_read = 0
         self._read_published()
 
     def _read_memory(self) -> None:
@@ -158,15 +162,22 @@ class FilterService:
     # --- Merkdatei der Serien ---
 
     def _read_published(self) -> None:
-        """Auch die Regie trägt hier ein, was sie nachträglich zeigt."""
+        """Liest nur Neues; auch die Regie trägt hier ein, was sie nachträglich zeigt."""
         try:
             size = self._series_file.stat().st_size
+            if size < self._series_read:  # Datei wurde ersetzt
+                self._series_read = 0
+                self._published.clear()
+            if size == self._series_read:
+                return
+            with self._series_file.open("rb") as handle:
+                handle.seek(self._series_read)
+                content = handle.read()
         except OSError:
             return
-        if size != self._series_size:
-            self._series_size = size
-            self._published.clear()
-            self._published.extend(read_series(self.data, PUBLISHED_KEPT))
+        complete = content.rfind(b"\n") + 1  # eine halb geschriebene Zeile bleibt für später
+        self._series_read += complete
+        self._published.extend(parse_series(content[:complete].decode("utf-8", "replace").splitlines()))
 
     # --- ein Durchlauf ---
 
@@ -206,12 +217,9 @@ class FilterService:
 
     def _look(self, now: float) -> None:
         seen = {}
-        for path in find_photos(self.inbox):
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            signature = (stat.st_size, stat.st_mtime_ns)
+        for name, size, mtime in scan_photos(self.inbox):
+            path = Path(name)
+            signature = (size, mtime)
             known = self._watch.get(path)
             if known and known[0] == signature:
                 seen[path] = known

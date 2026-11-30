@@ -60,7 +60,7 @@ def add_dashboard(app: FastAPI, wall, require_operator) -> None:
         cfg = tuning.effective(wall.config.filter, wall.data)[0]
         if body.werte is not None:
             cfg = applied(body.werte)
-        return tuning.preview(wall.data, cfg)
+        return tuning.preview(wall.data, cfg, since=wall.library.day_start)
 
     @app.post("/api/filter/werte", dependencies=guard)
     async def store(body: Values):
@@ -126,7 +126,8 @@ def add_dashboard(app: FastAPI, wall, require_operator) -> None:
             # Immer die übernommenen Werte, nie etwas vom Browser
             cfg = tuning.effective(wall.config.filter, wall.data)[0]
             async with showing:
-                plan = await anyio.to_thread.run_sync(tuning.plan, wall.data, cfg)
+                since = wall.library.day_start
+                plan = await anyio.to_thread.run_sync(tuning.plan, wall.data, cfg, since)
             state.update(gesamt=len(plan.show), doppelt=plan.duplicates, fehler=plan.failed)
             for item in plan.show:
                 async with showing:

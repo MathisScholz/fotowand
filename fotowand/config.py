@@ -58,6 +58,7 @@ class AnzeigeConfig:
     hintergrund: str = "#101114"
     logo: str = ""
     max_gross: int = 12
+    rotation: int = 200
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,7 @@ GRENZEN = {
     "standzeit": (3, 30),
     "hero_zeit": (2, 20),
     "max_gross": (1, 200),
+    "rotation": (20, 500),
 }
 TYPEN = {int: "eine ganze Zahl", float: "eine Zahl", str: "ein Text", bool: "true oder false"}
 

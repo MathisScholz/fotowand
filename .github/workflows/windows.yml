@@ -23,6 +23,10 @@ jobs:
       - name: Selbsttest
         if: success() || failure()
         run: uv run --offline fotowand selbsttest
+      - name: Messung mit vielen Fotos
+        if: success() || failure()
+        continue-on-error: true
+        run: uv run --offline python tools/lastprobe.py
       - name: start.bat
         if: success() || failure()
         shell: pwsh
