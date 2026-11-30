@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import uvicorn
 
+from fotowand import selftest
 from fotowand.config import VARIANTEN, ConfigError, data_folder, load_config, load_filter_config
 from fotowand.filter.faces import FaceAnalyzer
 from fotowand.filter.photo import BrokenPhoto, find_photos, load_photo
@@ -217,7 +218,7 @@ def _start(args) -> None:
     def stop_signal(*_):
         raise KeyboardInterrupt
 
-    for name in ("SIGTERM", "SIGHUP"):
+    for name in ("SIGTERM", "SIGHUP", "SIGBREAK"):  # SIGBREAK: Fenster unter Windows
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), stop_signal)
 
@@ -277,6 +278,9 @@ def main(argv: list[str] | None = None) -> int:
     live.add_argument("--config", default=str(ROOT / "config.toml"))
     live.set_defaults(run=_filter)
 
+    check = commands.add_parser("selbsttest", help="Prüfen, ob auf diesem Rechner alles funktioniert")
+    check.set_defaults(run=lambda args: selftest.run())
+
     start = commands.add_parser("start", help="Alles starten: Filter und Fotowand")
     start.add_argument("--config", default=str(ROOT / "config.toml"))
     start.set_defaults(run=_start)
@@ -292,10 +296,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
-        args.run(args)
+        code = args.run(args)
     except KeyboardInterrupt:
         return 0
     except (UsageError, ConfigError, AlreadyRunning) as error:
         print(error, file=sys.stderr)
         return 2
-    return 0
+    return code or 0
