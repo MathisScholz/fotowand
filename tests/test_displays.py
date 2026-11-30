@@ -73,5 +73,7 @@ def test_start_window_names_the_displays(monkeypatch, capsys):
     monkeypatch.setattr(cli, "lan_addresses", lambda: [("en0", "192.0.2.5")])
     cli._print_addresses(8000)
     text = capsys.readouterr().out
-    assert "Display 1" in text and "Display 2: http://192.0.2.5:8000/display?ort=2" in text
+    assert "Display 1: http://192.0.2.5:8000/display\n" in text
+    assert "Display 2: http://192.0.2.5:8000/display?ort=2" in text
+    assert "http://localhost:8000/display" in text
     assert "foyer" not in text

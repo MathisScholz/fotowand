@@ -176,6 +176,7 @@ def _print_addresses(port: int) -> None:
         print("Kein Netzwerk gefunden: Anzeigen und Regie gehen nur an diesem Laptop.")
     for name, address in found:
         print(f"Netzwerk „{name}“:")
+        print(f"  Display 1: http://{address}:{port}/display")
         print(f"  Display 2: http://{address}:{port}/display?ort=2")
         print(f"  Regie: http://{address}:{port}/regie")
 
