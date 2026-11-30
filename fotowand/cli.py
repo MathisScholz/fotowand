@@ -1,0 +1,299 @@
+import argparse
+import os
+import secrets
+import signal
+import socket
+import sys
+import time
+import traceback
+from datetime import datetime
+from html import escape
+from pathlib import Path
+
+import numpy as np
+import uvicorn
+
+from fotowand.config import VARIANTEN, ConfigError, data_folder, load_config, load_filter_config
+from fotowand.filter.faces import FaceAnalyzer
+from fotowand.filter.photo import BrokenPhoto, find_photos, load_photo
+from fotowand.filter.report import thumbnail, write_csv, write_page, write_report
+from fotowand.filter.service import FilterService
+from fotowand.filter.testrun import run_test
+from fotowand.filter.tuning import SettingsWatcher
+from fotowand.locks import AlreadyRunning, hold
+from fotowand.network import lan_addresses
+from fotowand.server.app import create_app
+from fotowand.supervisor import Supervisor, keep_awake
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class UsageError(Exception):
+    pass
+
+
+def _photos_in(folder: Path) -> list[Path]:
+    if not folder.is_dir():
+        raise UsageError(f"Ordner nicht gefunden: {folder}")
+    paths = find_photos(folder)
+    if not paths:
+        raise UsageError(f"Im Ordner liegen keine JPEG-Fotos: {folder}")
+    return paths
+
+
+def _report_path(given: str | None, prefix: str, source: Path) -> Path:
+    if not given:
+        out = ROOT / "data" / "berichte" / f"{prefix}-{datetime.now():%Y%m%d-%H%M%S}.html"
+    else:
+        out = Path(given)
+    if out.suffix.lower() not in (".html", ".htm"):
+        raise UsageError(f"Der Bericht muss auf .html enden: {out}")
+    if out.resolve().is_relative_to(source.resolve()):
+        raise UsageError("Der Bericht darf nicht im Foto-Ordner liegen, dort wird nichts verändert.")
+    return out
+
+
+def _number(value: float | None) -> str:
+    return "–" if value is None else f"{value:.2f}"
+
+
+def _compare_faces(args) -> None:
+    config = load_filter_config(Path(args.config))
+    folder = Path(args.ordner)
+    paths = _photos_in(folder)
+    out = _report_path(args.bericht, "gesichter", folder)
+    picked = sorted({int(i) for i in np.linspace(0, len(paths) - 1, min(max(args.anzahl, 1), len(paths)))})
+
+    analyzers = {name: FaceAnalyzer(name, ROOT / "models") for name in VARIANTEN}
+    totals = {name: {"faces": 0, "with_blink": 0, "seconds": []} for name in VARIANTEN}
+    sections = []
+    for done, index in enumerate(picked, 1):
+        path = paths[index]
+        title = escape(path.relative_to(folder).as_posix())
+        print(f"{done}/{len(picked)} {path.name}", flush=True)
+        try:
+            photo = load_photo(path, config.analyse_kante)
+        except BrokenPhoto:
+            sections.append(f"<section><h2>{title}</h2><p>defekt</p></section>")
+            continue
+        columns = []
+        for name, analyzer in analyzers.items():
+            start = time.perf_counter()
+            try:
+                faces = analyzer.find(photo.image)
+            except Exception as error:
+                columns.append(f"<div><h3>{name}</h3><p>Fehler: {escape(str(error))}</p></div>")
+                continue
+            seconds = time.perf_counter() - start
+            totals[name]["faces"] += len(faces)
+            totals[name]["with_blink"] += sum(face.blink is not None for face in faces)
+            totals[name]["seconds"].append(seconds)
+            details = "".join(
+                f"<li>Blinzeln {_number(face.blink)}, Lächeln {_number(face.smile)}</li>" for face in faces
+            )
+            columns.append(
+                f"<div><h3>{name}: {len(faces)} Gesichter, {seconds:.2f} s</h3>"
+                f'<img src="{thumbnail(photo.image, faces, 960)}" alt=""><ol>{details}</ol></div>'
+            )
+        sections.append(f'<section><h2>{title}</h2><div class="reihe">{"".join(columns)}</div></section>')
+    for analyzer in analyzers.values():
+        analyzer.close()
+
+    summary, warnings = [], []
+    for name, total in totals.items():
+        times = total["seconds"] or [0.0]
+        summary.append(
+            f"{name}: {total['faces']} Gesichter, davon {total['with_blink']} mit Blinzelwert, "
+            f"im Mittel {sum(times) / len(times):.2f} s, längste {max(times):.2f} s"
+        )
+        if total["faces"] and not total["with_blink"]:
+            warnings.append(f"Warnung: Variante {name} liefert keine Blinzelwerte, „Augen zu“ würde nie greifen.")
+
+    head = "".join(f'<p class="warnung">{escape(text)}</p>' for text in warnings)
+    head += "<ul>" + "".join(f"<li>{escape(line)}</li>" for line in summary) + "</ul>"
+    write_page(out, "Vergleich Gesichtserkennung", head + "".join(sections))
+    for line in summary + warnings:
+        print(line)
+    print(f"Bericht: {out}")
+
+
+def _test_folder(args) -> None:
+    config = load_filter_config(Path(args.config))
+    folder = Path(args.ordner)
+    _photos_in(folder)
+    out = _report_path(args.bericht, "test", folder)
+    analyzer = FaceAnalyzer(config.variante, ROOT / "models")
+    results = run_test(
+        folder, config, analyzer, lambda done, total, name: print(f"{done}/{total} {name}", flush=True)
+    )
+    analyzer.close()
+    write_report(results, config, out)
+    write_csv(results, out.with_suffix(".csv"))
+    accepted = sum(result.accepted for result in results)
+    mean = sum(result.seconds for result in results) / len(results)
+    print(f"{len(results)} Fotos: {accepted} freigegeben, {len(results) - accepted} aussortiert")
+    print(f"Im Mittel {mean:.2f} s je Bild")
+    print(f"Bericht: {out}")
+
+
+def _filter(args) -> None:
+    config_path = Path(args.config)
+    config = load_config(config_path)
+    data = data_folder(config_path, config)
+    lock = hold(data, "filter")  # noqa: F841 - bis zum Programmende gehalten
+    watcher = SettingsWatcher(config_path, data)
+    cfg, message = watcher.poll()
+    cfg = cfg or config.filter
+    if message:
+        print(message, flush=True)
+    analyzer = FaceAnalyzer(cfg.variante, ROOT / "models")
+    service = FilterService(data, cfg, analyzer, report=lambda text: print(text, flush=True))
+    print(f"Filter läuft. Fotos hier hineinkopieren: {service.inbox}", flush=True)
+    while True:
+        try:
+            cfg, message = watcher.poll()
+            if message:
+                print(message, flush=True)
+            if cfg is not None:
+                if cfg.variante != service.cfg.variante:
+                    replacement = FaceAnalyzer(cfg.variante, ROOT / "models")
+                    service.analyzer.close()
+                    service.analyzer = replacement
+                service.cfg = cfg
+            busy = service.step()
+        except Exception:  # der Filter darf während der Veranstaltung nie stehen bleiben
+            traceback.print_exc()
+            time.sleep(2)
+            continue
+        if not busy:
+            time.sleep(0.5)
+
+
+def _print_addresses(port: int) -> None:
+    print(f"Anzeige an diesem Laptop: http://localhost:{port}/display")
+    found = lan_addresses()
+    if not found:
+        print("Kein Netzwerk gefunden: Anzeigen und Regie gehen nur an diesem Laptop.")
+    for name, address in found:
+        print(f"Netzwerk „{name}“:")
+        print(f"  Zweite Anzeige: http://{address}:{port}/display?ort=foyer")
+        print(f"  Regie: http://{address}:{port}/regie")
+
+
+def _port_is_free(port: int) -> bool:
+    with socket.socket() as local:  # ein Programm, das nur auf diesem Rechner lauscht
+        local.settimeout(0.5)
+        if local.connect_ex(("127.0.0.1", port)) == 0:
+            return False
+    with socket.socket() as probe:
+        if sys.platform != "win32":  # sonst gilt ein gerade beendeter Server noch als belegt
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("0.0.0.0", port))
+        except OSError:
+            return False
+    return True
+
+
+def _start(args) -> None:
+    config_path = Path(args.config).resolve()
+    config = load_config(config_path)
+    port = config.server.port
+    if not _port_is_free(port):
+        raise UsageError(f"Anschluss {port} ist belegt. Läuft die Fotowand schon in einem anderen Fenster?")
+    data = data_folder(config_path, config)
+    lock = hold(data, "start")  # bis zum Programmende gehalten
+    (data / "eingang").mkdir(parents=True, exist_ok=True)
+    pin = config.server.pin or f"{secrets.randbelow(1_000_000):06d}"
+    base = [sys.executable, "-m", "fotowand"]
+    supervisor = Supervisor(
+        {name: [*base, name, "--config", str(config_path)] for name in ("server", "filter")},
+        data / "logs",
+        env={"FOTOWAND_PIN": pin},
+        report=lambda text: print(f"{datetime.now():%H:%M:%S} {text}", flush=True),
+    )
+
+    def stop_signal(*_):
+        raise KeyboardInterrupt
+
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop_signal)
+
+    print("Fotowand läuft. Beenden mit Strg+C.")
+    print(f"Fotos hier hineinkopieren: {data / 'eingang'}")
+    _print_addresses(port)
+    print(f"PIN für die Regie: {pin}", flush=True)
+    keep_awake()
+    try:
+        while True:
+            supervisor.step()
+            time.sleep(1)
+    finally:
+        supervisor.stop()
+        lock.close()
+
+
+def _serve(args) -> None:
+    config_path = Path(args.config)
+    config = load_config(config_path)
+    port = args.port or config.server.port
+    lock = hold(data_folder(config_path, config), "server")
+    app = create_app(config_path, pin=os.environ.get("FOTOWAND_PIN"))
+    if args.host == "0.0.0.0":
+        _print_addresses(port)
+    else:
+        print(f"Anzeige: http://{args.host}:{port}/display")
+        print(f"Regie: http://{args.host}:{port}/regie")
+    print(f"PIN für die Regie: {app.state.pin}", flush=True)
+    with lock:
+        uvicorn.run(app, host=args.host, port=port, log_level="warning")
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        # Windows-Konsolen mit cp1252 dürfen an Sonderzeichen in Dateinamen nicht scheitern
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    parser = argparse.ArgumentParser(prog="fotowand", description="Live-Fotowand")
+    commands = parser.add_subparsers(dest="befehl")
+
+    faces = commands.add_parser("gesichter", help="Beide Varianten der Gesichtserkennung vergleichen")
+    faces.add_argument("ordner")
+    faces.add_argument("--anzahl", type=int, default=30)
+    faces.add_argument("--config", default=str(ROOT / "config.toml"))
+    faces.add_argument("--bericht")
+    faces.set_defaults(run=_compare_faces)
+
+    test = commands.add_parser("test", help="Ordner prüfen und HTML-Bericht erzeugen (ändert nichts am Ordner)")
+    test.add_argument("ordner")
+    test.add_argument("--config", default=str(ROOT / "config.toml"))
+    test.add_argument("--bericht")
+    test.set_defaults(run=_test_folder)
+
+    live = commands.add_parser("filter", help="Eingang laufend prüfen (Dauerbetrieb)")
+    live.add_argument("--config", default=str(ROOT / "config.toml"))
+    live.set_defaults(run=_filter)
+
+    start = commands.add_parser("start", help="Alles starten: Filter und Fotowand")
+    start.add_argument("--config", default=str(ROOT / "config.toml"))
+    start.set_defaults(run=_start)
+
+    server = commands.add_parser("server", help="Fotowand starten (Anzeige und Regie)")
+    server.add_argument("--config", default=str(ROOT / "config.toml"))
+    server.add_argument("--host", default="0.0.0.0")
+    server.add_argument("--port", type=int)
+    server.set_defaults(run=_serve)
+
+    args = parser.parse_args(argv)
+    if args.befehl is None:
+        parser.print_help()
+        return 0
+    try:
+        args.run(args)
+    except KeyboardInterrupt:
+        return 0
+    except (UsageError, ConfigError, AlreadyRunning) as error:
+        print(error, file=sys.stderr)
+        return 2
+    return 0

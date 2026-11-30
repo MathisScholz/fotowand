@@ -1,0 +1,168 @@
+import math
+import re
+import tomllib
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class FilterConfig:
+    analyse_kante: int = 2560
+    variante: str = "ausschnitt"
+    min_gesicht: float = 0.04
+    min_schaerfe: float = 60.0
+    min_schaerfe_gesicht: float = 20.0
+    max_blinzeln: float = 0.5
+    max_anteil_augen_zu: float = 0.0
+    max_anteil_dunkel: float = 0.6
+    max_anteil_hell: float = 0.4
+    min_punktzahl: int = 45
+    min_helligkeit: float = 35.0
+    vorauswahl: bool = True
+    ruhe_s: float = 2.0
+    defekt_nach_s: float = 30.0
+    serien_warten_s: float = 4.0
+    ausgabe_kante: int = 2560
+    serien_fenster_s: float = 5.0
+    serien_abstand: int = 10
+    gewicht_schaerfe: float = 40
+    gewicht_augen: float = 25
+    gewicht_laecheln: float = 15
+    gewicht_gesichter: float = 5
+    gewicht_belichtung: float = 15
+
+
+@dataclass(frozen=True)
+class ServerConfig:
+    port: int = 8000
+    pin: str = ""
+    daten: str = "data"
+    modus: str = "automatisch"
+
+
+@dataclass(frozen=True)
+class AnzeigeConfig:
+    layout: str = "hero"
+    standzeit: float = 6.0
+    hero_zeit: float = 5.0
+    zoomen: bool = True
+    hinweis: bool = True
+    titelzeile: bool = True
+    titel: str = "Jahresempfang 2026"
+    untertitel: str = "Die ersten Fotos erscheinen gleich hier"
+    akzent: str = "#e4002b"
+    hintergrund: str = "#101114"
+    logo: str = ""
+    max_gross: int = 12
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    filter: FilterConfig
+    server: ServerConfig
+    anzeige: AnzeigeConfig
+    orte: dict[str, AnzeigeConfig]
+
+    def ort(self, name: str) -> AnzeigeConfig:
+        return self.orte.get(name, self.anzeige)
+
+
+VARIANTEN = ("ganz", "ausschnitt")
+MODI = ("automatisch", "halbautomatisch")
+ABSCHNITTE = ("filter", "server", "anzeige", "orte")
+AUSWAHL = {"variante": VARIANTEN, "modus": MODI, "layout": ("hero", "einzel", "reihen", "polaroid", "diashow")}
+FARBEN = ("akzent", "hintergrund")
+
+_ANTEIL = (0, 1)
+_GEWICHT = (0, math.inf)
+GRENZEN = {
+    "analyse_kante": (320, 20000),
+    "ausgabe_kante": (640, 20000),
+    "ruhe_s": (0.5, 600),
+    "defekt_nach_s": (1, 3600),
+    "serien_warten_s": (0, 600),
+    "min_gesicht": _ANTEIL,
+    "min_schaerfe": (0, math.inf),
+    "min_schaerfe_gesicht": (0, math.inf),
+    "max_blinzeln": _ANTEIL,
+    "max_anteil_augen_zu": _ANTEIL,
+    "max_anteil_dunkel": _ANTEIL,
+    "max_anteil_hell": _ANTEIL,
+    "min_punktzahl": (0, 100),
+    "min_helligkeit": (0, 255),
+    "serien_fenster_s": (0, math.inf),
+    "serien_abstand": (0, 64),
+    "gewicht_schaerfe": _GEWICHT,
+    "gewicht_augen": _GEWICHT,
+    "gewicht_laecheln": _GEWICHT,
+    "gewicht_gesichter": _GEWICHT,
+    "gewicht_belichtung": _GEWICHT,
+    "port": (1, 65535),
+    "standzeit": (3, 30),
+    "hero_zeit": (2, 20),
+    "max_gross": (1, 200),
+}
+TYPEN = {int: "eine ganze Zahl", float: "eine Zahl", str: "ein Text", bool: "true oder false"}
+
+
+def check_section(cls, section, name: str, base=None):
+    if not isinstance(section, dict):
+        raise ConfigError(f"[{name}] muss ein Abschnitt sein, kein einzelner Wert")
+    known = {f.name: f.type for f in fields(cls)}
+    values = asdict(base) if base is not None else {}
+    for key, value in section.items():
+        if key not in known:
+            raise ConfigError(f"Unbekannter Schlüssel in [{name}]: {key}")
+        expected = known[key]
+        allowed = (int, float) if expected is float else expected
+        if (isinstance(value, bool) and expected is not bool) or not isinstance(value, allowed):
+            raise ConfigError(f"[{name}] {key} muss {TYPEN[expected]} sein, ist aber: {value!r}")
+        if key in GRENZEN:
+            low, high = GRENZEN[key]
+            if not (math.isfinite(value) and low <= value <= high):
+                span = f"mindestens {low}" if high == math.inf else f"zwischen {low} und {high}"
+                raise ConfigError(f"[{name}] {key} muss {span} liegen, ist aber: {value!r}")
+        if key in AUSWAHL and value not in AUSWAHL[key]:
+            choices = " oder ".join(f'"{choice}"' for choice in AUSWAHL[key])
+            raise ConfigError(f"[{name}] {key} muss {choices} sein, ist aber: {value!r}")
+        if key in FARBEN and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            raise ConfigError(f'[{name}] {key} muss eine Farbe wie "#e4002b" sein, ist aber: {value!r}')
+        values[key] = expected(value)
+    return cls(**values)
+
+
+def load_config(path: Path) -> AppConfig:
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    except OSError as error:
+        raise ConfigError(f"{path.name} kann nicht gelesen werden: {error}") from error
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        raise ConfigError(f"Fehler in der config-Datei {path.name}: {error}") from error
+
+    for name in data:
+        if name not in ABSCHNITTE:
+            expected = ", ".join(f"[{section}]" for section in ABSCHNITTE)
+            raise ConfigError(f"Unbekannt oder außerhalb eines Abschnitts in {path.name}: {name} (erwartet: {expected})")
+
+    anzeige = check_section(AnzeigeConfig, data.get("anzeige", {}), "anzeige")
+    places = data.get("orte", {})
+    if not isinstance(places, dict):
+        raise ConfigError("orte muss aus Abschnitten wie [orte.foyer] bestehen")
+    return AppConfig(
+        check_section(FilterConfig, data.get("filter", {}), "filter"),
+        check_section(ServerConfig, data.get("server", {}), "server"),
+        anzeige,
+        {name: check_section(AnzeigeConfig, value, f"orte.{name}", anzeige) for name, value in places.items()},
+    )
+
+
+def data_folder(config_path: Path, config: AppConfig) -> Path:
+    return config_path.resolve().parent / config.server.daten
+
+
+def load_filter_config(path: Path) -> FilterConfig:
+    return load_config(path).filter

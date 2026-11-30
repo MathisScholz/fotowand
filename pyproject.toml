@@ -1,0 +1,30 @@
+[project]
+name = "fotowand"
+version = "0.1.0"
+description = "Live-Fotowand für Veranstaltungen"
+requires-python = "==3.12.*"
+dependencies = [
+    "mediapipe==1.2.3",
+    "numpy",
+    "pillow",
+    "imagehash",
+    "fastapi>=0.165.0",
+    "uvicorn[standard]>=0.54.0",
+    "psutil>=7.2.2",
+]
+
+[project.scripts]
+fotowand = "fotowand.cli:main"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.2",
+    "pytest",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

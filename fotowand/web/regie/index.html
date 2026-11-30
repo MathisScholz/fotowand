@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fotowand Regie</title>
+<link rel="stylesheet" href="/static/regie/regie.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<form id="login" hidden>
+  <h1>Regie</h1>
+  <label>PIN<input id="pin" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+  <button class="pri">Anmelden</button>
+  <p id="loginError" role="alert"></p>
+</form>
+<main id="app" hidden>
+  <!-- Bleibt beim Scrollen stehen: Notfall-Knöpfe, Verbindungsmeldung und Reiter -->
+  <header class="fest">
+    <div class="seg" role="group" aria-label="Freigabe">
+      <button data-mode="automatisch">Automatisch</button>
+      <button data-mode="halbautomatisch">Halbautomatisch</button>
+    </div>
+    <div class="steuerung">
+      <button id="pause">Pause</button>
+      <button id="logo">Nur Logo</button>
+    </div>
+    <p id="offline" role="alert" hidden>Keine Verbindung zum Laptop. Neuer Versuch läuft …</p>
+    <p id="error" role="alert"></p>
+    <nav>
+      <button data-tab="wartet">Freigabe (<span id="nWait">0</span>)</button>
+      <button data-tab="frei">Gezeigt (<span id="nShown">0</span>)</button>
+      <button data-tab="filter">Filter (<span id="nRejected">0</span>)</button>
+      <button data-tab="anzeige">Anzeige</button>
+    </nav>
+  </header>
+  <div class="lage">
+    <p id="status"></p>
+    <ul id="hints"></ul>
+  </div>
+  <section id="wartet">
+    <button id="all" class="pri">Alle freigeben</button>
+    <p class="leer">Nichts wartet auf Freigabe.</p>
+    <div class="karten"></div>
+  </section>
+  <section id="frei" hidden>
+    <p class="leer">Noch keine Bilder auf der Leinwand.</p>
+    <div class="karten"></div>
+  </section>
+  <section id="filter" hidden>
+    <div class="vorgaben" role="group" aria-label="Voreinstellung"></div>
+    <div class="regler"></div>
+    <p id="wirkung" aria-live="polite"></p>
+    <p id="filterMeldung" role="alert"></p>
+    <div class="knoepfe">
+      <button type="button" id="uebernehmen" class="pri">Werte übernehmen</button>
+      <button type="button" id="zuruecksetzen">Zurücksetzen</button>
+    </div>
+    <p class="hinweis">Übernommene Werte gelten für neue Fotos. Schon aussortierte kommen nur über die folgenden Knöpfe auf die Leinwand.</p>
+    <button type="button" id="neupruefen" disabled></button>
+    <p id="pruefung" aria-live="polite"></p>
+    <div class="karten"></div>
+  </section>
+  <section id="anzeige" hidden>
+    <label class="feld">Ort<select data-ort></select></label>
+    <p data-meldung role="alert"></p>
+    <form class="felder">
+      <label class="feld">Darstellung<select name="layout">
+        <option value="hero">Hero + Raster</option>
+        <option value="einzel">Einzelbild mit Bewegung</option>
+        <option value="reihen">Bildreihen</option>
+        <option value="polaroid">Polaroid-Stapel</option>
+        <option value="diashow">Klassische Diashow</option>
+      </select></label>
+      <label class="feld">Standzeit pro Bild (Sekunden)<input name="standzeit" type="number" min="3" max="30" step="any"></label>
+      <label class="feld">Neues Bild groß (Sekunden)<input name="hero_zeit" type="number" min="2" max="20" step="any"></label>
+      <label class="feld">Höchstens so viele neue groß zeigen<input name="max_gross" type="number" min="1" max="200" step="1"></label>
+      <label class="feld">Titel<input name="titel" type="text" maxlength="200"></label>
+      <label class="feld">Text vor dem ersten Foto<input name="untertitel" type="text" maxlength="200"></label>
+      <label class="feld">Akzentfarbe<input name="akzent" type="color"></label>
+      <label class="feld">Hintergrund<input name="hintergrund" type="color"></label>
+      <label class="haken"><input name="titelzeile" type="checkbox">Titelzeile unten</label>
+      <label class="haken"><input name="hinweis" type="checkbox">Hinweis „Gerade aufgenommen“</label>
+      <label class="haken"><input name="zoomen" type="checkbox">Langsames Zoomen (Einzelbild)</label>
+    </form>
+    <h2>Logo</h2>
+    <div class="logo"><img data-logo alt="Aktuelles Logo" hidden><span data-kein-logo>Kein Logo</span></div>
+    <div class="knoepfe">
+      <label class="datei">Logo hochladen<input data-datei type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <button type="button" data-logo-weg>Logo entfernen</button>
+    </div>
+    <h2>Voreinstellungen</h2>
+    <p class="hinweis">Speichert die Einstellungen dieses Orts, z. B. „Einlass“, „Party“, „Abschluss“.</p>
+    <form class="knoepfe" data-speichern>
+      <input data-name type="text" maxlength="40" placeholder="Name" aria-label="Name der Voreinstellung" required>
+      <button>Speichern</button>
+    </form>
+    <ul data-vorlagen></ul>
+    <h2>Zurücksetzen</h2>
+    <button type="button" data-zuruecksetzen>Diesen Ort auf config.toml zurücksetzen</button>
+  </section>
+</main>
+<script type="module" src="/static/regie/regie.js"></script>
+</body>
+</html>

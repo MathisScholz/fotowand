@@ -1,0 +1,85 @@
+[filter]
+# false = keine automatische Vorauswahl: jedes neue Foto geht weiter
+vorauswahl = true
+# So viele Sekunden muss eine Datei unverändert sein, bevor sie geprüft wird
+ruhe_s = 2.0
+# So lange darf eine unlesbare Datei ruhen, bevor sie aussortiert wird
+defekt_nach_s = 30.0
+# So lange wird gewartet, ob zu einer Serie noch etwas kommt
+serien_warten_s = 4.0
+# Lange Bildkante der freigegebenen Fotos
+ausgabe_kante = 2560
+# Lange Bildkante in Pixeln, auf die zum Prüfen verkleinert wird
+analyse_kante = 2560
+# Gesichtserkennung: "ganz" (ganzes Bild) oder "ausschnitt" (erst finden, dann je Gesicht prüfen)
+variante = "ausschnitt"
+# Kleinste Gesichtshöhe (Anteil der langen Bildkante), die bewertet wird
+min_gesicht = 0.04
+# Mindestschärfe für Bilder ohne Gesicht; darunter wird aussortiert
+min_schaerfe = 60.0
+# Mindestschärfe für Bilder mit Gesicht (Haut hat wenig Struktur, daher niedriger)
+min_schaerfe_gesicht = 20.0
+# Ab diesem Blinzelwert (0 bis 1) gelten die Augen als geschlossen
+max_blinzeln = 0.5
+# Erlaubter Anteil der Personen mit geschlossenen Augen (0 = niemand)
+max_anteil_augen_zu = 0.0
+# Höchster Anteil fast schwarzer Pixel
+max_anteil_dunkel = 0.6
+# Mittlere Helligkeit (0 bis 255), darunter gilt das Bild bzw. Gesicht als unterbelichtet
+min_helligkeit = 35.0
+# Höchster Anteil fast weißer Pixel
+max_anteil_hell = 0.4
+# Mindestpunktzahl (0 bis 100)
+min_punktzahl = 45
+# Bilder innerhalb dieses Abstands in Sekunden können eine Serie bilden
+serien_fenster_s = 5.0
+# Wie unterschiedlich Bilder einer Serie sein dürfen (0 = identisch, 64 = völlig anders)
+serien_abstand = 10
+# Gewicht der Schärfe in der Punktzahl
+gewicht_schaerfe = 40.0
+# Gewicht offener Augen
+gewicht_augen = 25.0
+# Gewicht des Lächelns
+gewicht_laecheln = 15.0
+# Gewicht der Anzahl Gesichter
+gewicht_gesichter = 5.0
+# Gewicht der Belichtung
+gewicht_belichtung = 15.0
+
+[server]
+# Anschluss, unter dem Anzeigen und Regie erreichbar sind
+port = 8000
+# PIN für die Regie; leer = bei jedem Start eine neue zufällige PIN
+pin = ""
+# Ordner für Fotos und Zustand, relativ zu dieser Datei
+daten = "data"
+# Beim allerersten Start: "automatisch" oder "halbautomatisch"
+modus = "automatisch"
+
+[anzeige]
+# "hero" (neues Bild groß über Collage), "einzel" (ein Bild mit Bewegung),
+# "reihen" (Bildreihen gleicher Höhe), "polaroid" (Stapel) oder "diashow" (klassisch, der Reihe nach)
+layout = "hero"
+# Sekunden pro Bild (3 bis 30)
+standzeit = 6.0
+# Sekunden, die ein neues Bild groß bleibt (2 bis 20)
+hero_zeit = 5.0
+# Langsames Zoomen im Einzelbild
+zoomen = true
+# Hinweis "Gerade aufgenommen"
+hinweis = true
+# Titelzeile unten
+titelzeile = true
+titel = "Jahresempfang 2026"
+untertitel = "Die ersten Fotos erscheinen gleich hier"
+# Farben als #rrggbb
+akzent = "#e4002b"
+hintergrund = "#101114"
+# Bilddatei (png, jpg, svg, webp), Pfad relativ zu dieser Datei; leer = kein Logo
+logo = ""
+# So viele wartende neue Bilder werden höchstens groß gezeigt
+max_gross = 12
+
+# Abweichungen für einen Ort, aufgerufen mit /display?ort=foyer
+# [orte.foyer]
+# layout = "einzel"
