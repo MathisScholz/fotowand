@@ -25,6 +25,8 @@ Das Programm läuft nur auf dem **Upload-Laptop** (dort kommen die Fotos an). Al
 
 - **Automatische Wiedergabe abschalten:** Einstellungen → Bluetooth und Geräte → Automatische Wiedergabe → **Aus**. Sonst öffnet Windows beim Einstecken Fenster, und die Foto-App bietet an, nach dem Import zu **löschen**.
 - Fragt Windows, ob eine Karte **formatiert** werden soll: immer **Abbrechen**.
+- **Datum setzen:** in `config.toml` unter `[karte]` `ab = "JJJJ-MM-TT"` auf den ersten Veranstaltungstag. Ältere Fotos auf den Karten bleiben dann liegen und landen nicht auf der Leinwand. Die Uhren der Kameras müssen stimmen.
+- Keine externen Festplatten mit einem Ordner `DCIM` anschließen: Sie werden wie Karten behandelt.
 - Kartenleser prüfen: im Programmordner `uv run --offline fotowand kartentest`, dann eine Karte einstecken. Es wird nichts kopiert.
 - Beim Start öffnet sich die **Statusseite** im Vollbild (Edge). Verlassen mit **Alt+F4**; neu öffnen: `http://localhost:8000/karte`.
 - Ist eine feste PIN gesetzt, wird das Startfenster minimiert. Wer Zugriff auf den Laptop hat, kann es trotzdem schließen: Gerät beaufsichtigen oder für Fotografen ein eigenes Windows-Konto verwenden.

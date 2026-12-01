@@ -10,18 +10,20 @@ const TITLES = {
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+const older = (n) => (n ? ` ${count(n, "älteres Foto", "ältere Fotos")} übersprungen.` : "");
+
 function render(status) {
   const state = status.zustand in TITLES ? status.zustand : "steht";
   document.body.dataset.zustand = state;
   $("title").textContent = TITLES[state];
-  $("count").textContent = state === "kopiert" ? `${status.fertig} von ${status.zu_kopieren}`
+  $("count").textContent = state === "kopiert" ? (status.zu_kopieren ? `${status.fertig} von ${status.zu_kopieren}` : "Karte wird gelesen")
     : state === "fertig" ? count(status.neu, "neues Foto", "neue Fotos") : "";
   $("bar").hidden = state !== "kopiert";
   $("bar").max = status.zu_kopieren || 1;
   $("bar").value = status.fertig || 0;
   $("text").textContent = state === "warten" ? ""
     : state === "kopiert" ? "NICHT ENTNEHMEN"
-    : state === "fertig" ? "Die Karte kann entnommen werden."
+    : state === "fertig" ? "Die Karte kann entnommen werden." + older(status.uebersprungen)
     : state === "steht" ? "Bitte dem Veranstalter Bescheid geben." : status.text;
   $("autoplay").hidden = status.autoplay !== true;
   $("today").textContent = status.karten_heute === undefined ? ""

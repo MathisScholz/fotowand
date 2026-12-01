@@ -28,6 +28,8 @@ Doppelklick auf `start.command` (Mac) oder `start.bat` (Windows). Das Fenster ze
 Karte einstecken genügt: Die Fotowand erkennt Laufwerke mit Ordner `DCIM`, kopiert nur neue JPEGs und **schreibt nie auf die Karte**. Die Statusseite `http://localhost:8000/karte` zeigt „Bitte Karte einstecken“, den Fortschritt und „Fertig. Die Karte kann entnommen werden“.
 
 - Immer eine Karte nach der anderen.
+- Erkennung echter Laufwerke nur unter Windows.
+- Mit `[karte] ab = "JJJJ-MM-TT"` bleiben ältere Fotos auf der Karte. **Ohne diese Angabe wird alles von der Karte kopiert**, auch Privates.
 - Nur JPEGs (RAW wird ignoriert). Kameras oder Handys ohne Laufwerksbuchstaben werden nicht erkannt.
 - Dieselbe Karte darf erneut eingesteckt werden, es kommen nur neue Fotos.
 - Wurde sie zu früh gezogen, noch einmal einstecken.

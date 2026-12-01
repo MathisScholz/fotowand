@@ -9,7 +9,7 @@ import pytest
 
 from fotowand import cards, cli, windows
 from fotowand.cards import CardImporter
-from fotowand.config import load_config
+from fotowand.config import ConfigError, KarteConfig, load_config
 from fotowand.filter.photo import find_photos
 from test_app import login, setup, sign_of_life, until  # noqa: F401
 
@@ -77,8 +77,8 @@ def test_card_is_copied_and_never_changed(tmp_path):
 def test_status_shows_progress_while_copying(tmp_path):
     s = Setup(tmp_path)
     s.inserted = [make_card(tmp_path, [f"{n}.jpg" for n in range(5)])]
-    s.importer.step()
-    s.importer.step()
+    for _ in range(3):  # annehmen, lesen, erste Datei
+        s.importer.step()
     status = s.status()
     assert status["zustand"] == "kopiert" and status["gesamt"] == 5 and 0 < status["fertig"] < 5
 
@@ -115,7 +115,7 @@ def test_card_pulled_in_the_middle(tmp_path, monkeypatch):
     s = Setup(tmp_path)
     card = make_card(tmp_path, [f"{n}.jpg" for n in range(4)])
     s.inserted = [card]
-    for _ in range(3):
+    for _ in range(4):
         s.importer.step()
     done = len(s.arrived())
     assert 0 < done < 4
@@ -238,8 +238,9 @@ def write_status(root, age=0.0, **values):
     os.utime(path, (stamp, stamp))
 
 
-def test_status_page_needs_no_pin_and_notices_a_stopped_part(setup):
+def test_status_page_needs_no_pin_and_notices_a_stopped_part(setup, monkeypatch):
     client, root = setup
+    monkeypatch.setattr("fotowand.server.app.sys.platform", "win32")
     assert client.get("/karte").status_code == 200
     assert client.get("/api/karte").json()["zustand"] == "steht"
     write_status(root, zustand="kopiert", fertig=3, gesamt=9)
@@ -290,3 +291,158 @@ def test_card_check_reads_without_copying(tmp_path, capsys):
     output = capsys.readouterr().out
     assert "2 JPEG" in output and "1 RAW" in output and "MB/s" in output
     assert snapshot(card) == before and not (tmp_path / "d/eingang").exists()
+
+
+# --- Befunde der Prüfung ---
+
+def three(tmp_path):
+    s = Setup(tmp_path)
+    s.inserted = [make_card(tmp_path, ["a.jpg", "b.jpg", "c.jpg"])]
+    return s
+
+
+def flaky(monkeypatch, failures, error=PermissionError):
+    """rename und unlink scheitern die ersten Male, wie bei einem Virenscanner."""
+    real_rename, real_unlink = os.rename, Path.unlink
+    left = {"rename": failures, "unlink": failures}
+
+    def rename(source, target):
+        if str(source).endswith(".jpg") and left["rename"] > 0:
+            left["rename"] -= 1
+            raise error("gesperrt")
+        return real_rename(source, target)
+
+    def unlink(self, *args, **kwargs):
+        if ".laufend" in str(self) and left["unlink"] > 0:
+            left["unlink"] -= 1
+            raise PermissionError("gesperrt")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(cards.os, "rename", rename)
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+
+@pytest.mark.parametrize("error", [PermissionError, ValueError])
+def test_briefly_locked_file_is_retried_and_arrives(tmp_path, monkeypatch, error):
+    s = three(tmp_path)
+    flaky(monkeypatch, 1, error)
+    s.run()
+    assert s.arrived() == ["a.jpg", "b.jpg", "c.jpg"]
+    assert (s.status()["zustand"], s.status()["neu"]) == ("fertig", 3)
+
+
+def test_never_green_when_a_photo_is_missing(tmp_path, monkeypatch):
+    s = three(tmp_path)
+    flaky(monkeypatch, 99)
+    s.run()
+    status = s.status()
+    assert status["zustand"] == "fehler" and "3" in status["text"] and s.arrived() == []
+    assert not (s.data / "karten.txt").exists()
+
+
+def test_reading_state_is_shown_before_the_card_is_listed(tmp_path):
+    s = Setup(tmp_path)
+    first = make_card(tmp_path / "eins")
+    s.inserted = [first]
+    s.run()
+    assert s.status()["zustand"] == "fertig"
+    s.inserted = [make_card(tmp_path / "zwei", size=3000)]
+    s.importer.step()
+    assert s.status()["zustand"] == "kopiert" and "gelesen" in s.status()["text"]
+
+
+def test_unreadable_entries_are_counted_and_the_rest_is_copied(tmp_path, monkeypatch):
+    s = Setup(tmp_path)
+    card = make_card(tmp_path, ["100/a.jpg", "101/b.jpg"])
+    s.inserted = [card]
+    real = os.scandir
+
+    def scandir(path):
+        if str(path).endswith("101"):
+            raise OSError(errno.EIO, "kaputt")
+        return real(path)
+
+    monkeypatch.setattr(cards.os, "scandir", scandir)
+    s.run()
+    assert s.arrived() == ["a.jpg"]
+    assert s.status()["zustand"] == "fehler" and "nicht lesbar" in s.status()["text"]
+
+
+def test_card_that_is_not_ready_at_once_is_tried_again(tmp_path, monkeypatch):
+    s = Setup(tmp_path)
+    s.inserted = [make_card(tmp_path)]
+    real = cards.card_files
+    calls = []
+
+    def late(card):
+        calls.append(1)
+        if len(calls) < 3:
+            raise OSError(errno.EIO, "noch nicht bereit")
+        return real(card)
+
+    monkeypatch.setattr(cards, "card_files", late)
+    s.run()
+    assert s.status()["zustand"] == "fertig" and len(s.arrived()) == 2
+
+
+def test_card_that_stays_unreadable_says_so(tmp_path, monkeypatch):
+    s = Setup(tmp_path)
+    s.inserted = [make_card(tmp_path)]
+
+    def broken(card):
+        raise OSError(errno.EIO, "kaputt")
+
+    monkeypatch.setattr(cards, "card_files", broken)
+    s.run()
+    assert s.status()["zustand"] == "fehler" and "nicht lesbar" in s.status()["text"]
+
+
+def test_card_pulled_while_being_read(tmp_path, monkeypatch):
+    s = Setup(tmp_path)
+    s.inserted = [make_card(tmp_path)]
+
+    def gone(card):
+        s.inserted.clear()
+        raise OSError(errno.EIO, "weg")
+
+    monkeypatch.setattr(cards, "card_files", gone)
+    s.importer.step()
+    s.importer.step()
+    s.importer.step()
+    assert s.status()["zustand"] == "fehler" and "zu früh" in s.status()["text"]
+
+
+def test_older_photos_can_be_left_on_the_card(tmp_path):
+    s = Setup(tmp_path, since=1_700_000_015)
+    s.inserted = [make_card(tmp_path, ["a.jpg", "b.jpg", "c.jpg"])]
+    s.run()
+    assert s.arrived() == ["c.jpg"]
+    status = s.status()
+    assert (status["zustand"], status["neu"], status["uebersprungen"]) == ("fertig", 1, 2)
+
+
+def test_card_with_only_older_photos_says_so(tmp_path):
+    s = Setup(tmp_path, since=1_800_000_000)
+    s.inserted = [make_card(tmp_path)]
+    s.run()
+    assert s.arrived() == [] and s.status()["zustand"] == "fehler" and "ältere" in s.status()["text"]
+
+
+def test_start_date_in_config(tmp_path):
+    path = tmp_path / "c.toml"
+    path.write_text('[karte]\nab = "2026-12-05"', encoding="utf-8")
+    assert load_config(path).karte.ab == "2026-12-05"
+    for bad in ('"05.12.2026"', '"2026-13-40"', "5"):
+        path.write_text(f"[karte]\nab = {bad}", encoding="utf-8")
+        with pytest.raises(ConfigError, match="ab"):
+            load_config(path)
+
+
+@pytest.mark.parametrize("platform,sources,active,expected", [
+    ("win32", "", True, True), ("darwin", "", True, False), ("linux", "", True, False),
+    ("darwin", "/tmp/karte", True, True), ("win32", "", False, False),
+])
+def test_real_drives_are_only_watched_on_windows(monkeypatch, platform, sources, active, expected):
+    monkeypatch.setattr(cli.sys, "platform", platform)
+    config = SimpleNamespace(karte=KarteConfig(aktiv=active, quellen=sources))
+    assert cli.cards_enabled(config) is expected

@@ -3,6 +3,7 @@ import json
 import logging
 import secrets
 import shutil
+import sys
 import time
 from collections import deque
 from contextlib import asynccontextmanager, suppress
@@ -139,7 +140,8 @@ class Wall:
     def card_hints(self) -> list[str]:
         hints = []
         ran = (self.data / "logs" / "karte.json").exists()
-        if self.config.karte.aktiv and ran and self.card_state()["zustand"] == "steht":
+        watched = self.config.karte.aktiv and (sys.platform == "win32" or self.config.karte.quellen)
+        if watched and ran and self.card_state()["zustand"] == "steht":
             hints.append(
                 "Der Kartenteil läuft nicht: Eingesteckte Karten werden nicht kopiert. "
                 "Details in data/logs/karte.log."
