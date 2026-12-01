@@ -8,12 +8,14 @@ const TITLES = {
   steht: "Kartenteil steht",
 };
 
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
 function render(status) {
   const state = status.zustand in TITLES ? status.zustand : "steht";
   document.body.dataset.zustand = state;
   $("title").textContent = TITLES[state];
   $("count").textContent = state === "kopiert" ? `${status.fertig} von ${status.zu_kopieren}`
-    : state === "fertig" ? `${status.neu} neue Fotos` : "";
+    : state === "fertig" ? count(status.neu, "neues Foto", "neue Fotos") : "";
   $("bar").hidden = state !== "kopiert";
   $("bar").max = status.zu_kopieren || 1;
   $("bar").value = status.fertig || 0;
@@ -23,7 +25,7 @@ function render(status) {
     : state === "steht" ? "Bitte dem Veranstalter Bescheid geben." : status.text;
   $("autoplay").hidden = status.autoplay !== true;
   $("today").textContent = status.karten_heute === undefined ? ""
-    : `heute: ${status.karten_heute} Karten · ${status.fotos_heute} Fotos · freier Speicher: ${status.frei_gb} GB`;
+    : `heute: ${count(status.karten_heute, "Karte", "Karten")} · ${count(status.fotos_heute, "Foto", "Fotos")} · freier Speicher: ${status.frei_gb} GB`;
 }
 
 async function poll() {
