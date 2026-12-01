@@ -36,6 +36,7 @@ class Library:
         self.state_file = data_dir / "state.json"
         self.backup_file = data_dir / "state.json.bak"
         self.removed_file = data_dir / "entfernt.txt"
+        self.index_file = data_dir / "dateien.json"  # welche Datei zu welchem Bild gehört
         self.source.mkdir(parents=True, exist_ok=True)
         self.cache.mkdir(parents=True, exist_ok=True)
         self.mode = default_mode
@@ -54,7 +55,9 @@ class Library:
         self._done: dict[str, tuple[tuple[int, int], str | None]] = {}
         self._lock = threading.RLock()
         self._taking = threading.RLock()  # Überwachung und "Zeigen" verarbeiten nie gleichzeitig
+        self._index_changed = False
         self._load()
+        self._load_index()
 
     # --- Zustand ---
 
@@ -155,6 +158,36 @@ class Library:
         else:
             self._dirty = False
             self._notices.pop("speichern", None)
+
+    # --- Datei-Verzeichnis: erspart nach einem Neustart, alle Fotos erneut zu lesen ---
+
+    def _load_index(self) -> None:
+        try:
+            items = json.loads(self.index_file.read_text(encoding="utf-8")).items()
+            for name, (size, mtime, id) in items:
+                # Nur was der Zustand kennt; alles andere wird neu gelesen
+                if id in self._entries or id in self._removed:
+                    path = str(self.source / name)
+                    self._seen[path] = (size, mtime)
+                    self._done[path] = ((size, mtime), id)
+        except (OSError, ValueError, TypeError, AttributeError):
+            self._seen.clear()
+            self._done.clear()
+
+    def _save_index(self) -> None:
+        prefix = len(str(self.source)) + 1
+        index = {
+            path[prefix:].replace(os.sep, "/"): [*signature, id]
+            for path, (signature, id) in list(self._done.items())
+            if id and path in self._seen
+        }
+        try:
+            temporary = self.index_file.with_name(self.index_file.name + ".tmp")
+            temporary.write_text(json.dumps(index), encoding="utf-8")
+            os.replace(temporary, self.index_file)
+            self._index_changed = False
+        except OSError:
+            pass  # dann liest der nächste Start eben alles neu
 
     # --- Abfragen ---
 
@@ -283,6 +316,8 @@ class Library:
         if added:  # einmal je Portion statt je Foto
             with self._lock:
                 self._save()
+        if self._index_changed:
+            self._save_index()
         return added > 0 or retried
 
     def show_now(self, path: Path) -> bool:
@@ -297,7 +332,8 @@ class Library:
             entry = self._entries.get(done[1]) if done and done[1] else None
             if entry is None or entry.status == "entfernt":
                 return False
-            if entry.status == "wartet":
+            # auch ein Foto von vor "Neuer Tag" muss jetzt wirklich erscheinen
+            if entry.status == "wartet" or entry.released < self.day_start:
                 self._set_status(entry, "frei")
                 self._save()
             return True
@@ -335,6 +371,7 @@ class Library:
             entry = self._entries.get(id)
             if id in self._removed or (entry and self._complete(id)):
                 self._done[str(path)] = (signature, id)
+                self._index_changed = True
                 return False
             photo = load_photo(path, 1920)
             size = self._derive(id, Image.fromarray(photo.image))
@@ -348,6 +385,7 @@ class Library:
         with self._lock:
             self._notices.pop(f"datei:{path}", None)
             self._done[str(path)] = (signature, id)
+            self._index_changed = True
             if id not in self._entries:
                 status = "frei" if self.mode == "automatisch" else "wartet"
                 name = path.relative_to(self.source).as_posix()

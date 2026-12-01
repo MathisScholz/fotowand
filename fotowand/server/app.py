@@ -144,7 +144,7 @@ class Wall:
         if done:
             self.wishes.clear()
             self.wish = None
-            self.count_rejected()
+            self.counted_at = 0.0  # zählt beim nächsten Durchlauf, nicht in der Anfrage
         return done
 
     def _wish_state(self) -> dict | None:

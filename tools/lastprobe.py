@@ -65,6 +65,9 @@ def measure(count: int, profile: bool = False) -> None:
     try:
         prepare(folder, count)
         wall = Wall(folder / "config.toml", None, "1")
+        wall.tick()
+        wall.tick()
+        wall = Wall(folder / "config.toml", None, "1")  # zweiter Start, wie nach einem Neustart
         first = seconds(lambda: (wall.tick(), wall.tick()))
         steady = sorted(seconds(wall.tick) for _ in range(9))[4]
         display = wall.display_state("1")

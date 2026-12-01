@@ -276,3 +276,108 @@ def test_filter_tab_and_recheck_only_look_at_the_current_day(setup):
     assert len(tuning.plan(root / "data", EVENING).show) == 2
     act(client, "tag_zurueck")
     assert post(client, "vorschau", {"werte": {}}).json()["gesamt"] == 5
+
+
+# --- Befunde der Prüfung ---
+
+def test_stale_folder_listing_never_sets_a_growing_file_aside(tmp_path, monkeypatch):
+    # Windows: Das Verzeichnis meldet Größe und Zeit einer Datei erst, wenn sie fertig geschrieben ist
+    s = Setup(tmp_path, defekt_nach_s=30)
+    path = photo(s, "a.jpg")
+    data = path.read_bytes()
+    path.write_bytes(data[:200])
+    monkeypatch.setattr(
+        "fotowand.filter.service.scan_photos", lambda folder: [(str(path), 200, 1)] if path.exists() else [], raising=False
+    )
+    for part in range(1, 40):
+        path.write_bytes(data[: 200 + part * len(data) // 50])
+        s.run(seconds=2)
+    assert path.exists() and s.files("aussortiert") == []
+    path.write_bytes(data)
+    s.run(seconds=15)
+    assert len(s.files("freigegeben")) == 1
+
+
+def test_new_day_leaves_counting_to_the_watcher(setup, monkeypatch):
+    client, _ = setup
+    wall = client.app.state.wall
+
+    def not_here():
+        raise AssertionError("darf nicht in der Anfrage zählen")
+
+    wall.counted_at = time.monotonic()
+    with monkeypatch.context() as patch:
+        patch.setattr(wall, "count_rejected", not_here)
+        patch.setattr(wall.library, "scan", lambda: False)
+        wall.change_day()
+        assert wall.counted_at == 0.0
+        wall.change_day(undo=True)
+        assert wall.counted_at == 0.0
+
+
+def count_reads(monkeypatch):
+    reads = []
+    real = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda self: reads.append(self.name) or real(self))
+    return reads
+
+
+def test_restart_does_not_read_known_photos_again(tmp_path, monkeypatch):
+    filled(tmp_path, 12)
+    restarted = Library(tmp_path, "automatisch")
+    reads = count_reads(monkeypatch)
+    scan_twice(restarted)
+    scan_twice(restarted)
+    assert reads == [] and len(restarted.entries("frei")) == 12
+    put(tmp_path, "neu.jpg", seed=40, size=(120, 80))
+    scan_twice(restarted)
+    assert reads == ["neu.jpg"] and len(restarted.entries("frei")) == 13
+
+
+def test_changed_file_is_read_again_after_restart(tmp_path, monkeypatch):
+    filled(tmp_path, 2)
+    put(tmp_path, "000.jpg", seed=77, size=(200, 100))
+    restarted = Library(tmp_path, "automatisch")
+    reads = count_reads(monkeypatch)
+    scan_twice(restarted)
+    assert reads == ["000.jpg"] and len(restarted.entries("frei")) == 3
+
+
+@pytest.mark.parametrize("content", ["Müll", "[1]", '{"a.jpg": 3}', '{"000.jpg": [1, 2, 3]}'])
+def test_damaged_file_index_is_ignored(tmp_path, content):
+    filled(tmp_path, 2)
+    (tmp_path / "dateien.json").write_text(content, encoding="utf-8")
+    restarted = Library(tmp_path, "automatisch")
+    scan_twice(restarted)
+    scan_twice(restarted)
+    assert len(restarted.entries("frei")) == 2 and restarted.warnings == []
+
+
+def test_file_index_is_ignored_when_the_state_is_lost(tmp_path):
+    filled(tmp_path, 3)
+    for name in ("state.json", "state.json.bak"):
+        (tmp_path / name).unlink()
+    restarted = Library(tmp_path, "automatisch")
+    scan_twice(restarted)
+    assert len(restarted.entries("wartet")) == 3
+
+
+def test_removed_photo_stays_removed_with_file_index(tmp_path):
+    library = filled(tmp_path, 2)
+    library.remove(library.entries("frei")[0].id)
+    restarted = Library(tmp_path, "automatisch")
+    scan_twice(restarted)
+    restarted.recheck_s = 0
+    restarted.scan()
+    assert len(restarted.entries("frei")) == 1
+
+
+def test_show_now_brings_a_photo_from_an_earlier_day_back(tmp_path):
+    clock = Clock()
+    library = Library(tmp_path, "automatisch", clock=clock)
+    path = put(tmp_path, "a.jpg", size=(120, 80))
+    scan_twice(library)
+    library.new_day()
+    assert library.visible() == []
+    assert library.show_now(path) is True
+    assert [e.name for e in library.visible()] == ["a.jpg"]

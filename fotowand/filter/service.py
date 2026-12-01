@@ -16,7 +16,7 @@ from PIL import Image
 
 from fotowand.config import FilterConfig
 from fotowand.filter.judge import analyse, judge
-from fotowand.filter.photo import BrokenPhoto, capture_time, load_photo, scan_photos
+from fotowand.filter.photo import BrokenPhoto, capture_time, find_photos, load_photo
 from fotowand.filter.report import VALUE_LABELS, result_values
 from fotowand.filter.series import Shot, group_series, photo_hash, winner
 
@@ -217,9 +217,14 @@ class FilterService:
 
     def _look(self, now: float) -> None:
         seen = {}
-        for name, size, mtime in scan_photos(self.inbox):
-            path = Path(name)
-            signature = (size, mtime)
+        for path in find_photos(self.inbox):
+            # Jede Datei frisch abfragen: Unter Windows meldet das Verzeichnis Größe und Zeit
+            # einer Datei erst, wenn sie fertig geschrieben ist.
+            try:
+                stat = os.stat(path)
+            except OSError:
+                continue
+            signature = (stat.st_size, stat.st_mtime_ns)
             known = self._watch.get(path)
             if known and known[0] == signature:
                 seen[path] = known
