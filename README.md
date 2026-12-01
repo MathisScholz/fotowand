@@ -40,6 +40,9 @@ Doppelklick auf `start.command` (Mac) oder `start.bat` (Windows). Das Fenster ze
 - **Halbautomatisch:** Bild antippen gibt es frei.
 - **Entfernen/Verwerfen** und **Alle freigeben:** zweimal tippen. Ein entferntes Bild kommt nie wieder.
 - **Pause** und **Nur Logo** wirken auf alle Anzeigen.
+- **Neuer Tag** (Reiter „Gezeigt“, zweimal tippen): nimmt alle bisherigen Fotos von den Anzeigen und aus den Listen, auch im Reiter „Filter“. Gelöscht wird nichts, bereits verarbeitete Karten erscheinen nicht erneut. Der letzte „Neuer Tag“ lässt sich rückgängig machen.
+- Wie viele der neuesten Fotos rotieren, stellst du im Reiter **Anzeige** je Display ein (20 bis 500, Standard 200). Mehr Fotos brauchen mehr Speicher auf dem Anzeige-Rechner.
+- Die Regie zeigt die neuesten 200; **Ältere laden** holt weitere.
 - Reiter **Filter:** Regler für Helligkeit, Schärfe, Augen und mehr, dazu die Voreinstellungen Tag, Abend, Bühne. Die Zahl zeigt vorab, wie viele aussortierte Fotos mit diesen Werten durchkämen. **Werte übernehmen** gilt für neue Fotos, **Zeigen** (zweimal tippen) bringt ein einzelnes auf die Leinwand. **Aussortierte neu prüfen** (zweimal tippen) holt alle, die mit den übernommenen Werten durchkommen: je Serie nur das beste, ohne den Hinweis „Gerade aufgenommen“, im Halbautomatik-Modus zuerst in die Freigabe. **Zurücksetzen** stellt die Werte aus `config.toml` wieder her. Solange Werte aus der Regie aktiv sind, gehen sie `config.toml` vor (gespeichert in `data/filter-einstellungen.json`).
 - **Als Nächstes** (im Reiter „Gezeigt“) holt ein Bild auf allen Anzeigen nach vorn.
 - Reiter **Anzeige:** je Ort Darstellung, Zeiten, Texte, Farben, Titelzeile und Logo. Änderungen wirken sofort. Einstellungen lassen sich unter einem Namen speichern und auf jeden Ort laden. Sie liegen in `data/anzeige-einstellungen.json` und gehen `config.toml` vor, bis du den Ort zurücksetzt.

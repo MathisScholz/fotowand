@@ -7,6 +7,8 @@ const $ = (id) => document.getElementById(id);
 let connection = null;
 let state = null;
 let tab = "wartet";
+const PAGE = 200; // so viele gezeigte Fotos kommen auf einmal
+let wantedShown = PAGE;
 const cards = { wartet: new Map(), frei: new Map() };
 
 function showLogin(message = "") {
@@ -137,6 +139,13 @@ function render(next) {
   $("all").hidden = !state.wartet.length;
   update("wartet", state.wartet);
   update("frei", state.frei);
+  $("nWait").textContent = s.warten;
+  $("nShown").textContent = s.bilder;
+  $("all").hidden = !s.warten;
+  $("mehr").hidden = s.bilder <= state.frei.length;
+  $("weitere").hidden = s.warten <= state.wartet.length;
+  $("weitere").textContent = `Weitere ${s.warten - state.wartet.length} warten. „Alle freigeben“ gilt auch für sie.`;
+  $("undoDay").hidden = !state.tag_rueckgaengig;
 }
 
 function start() {
@@ -144,6 +153,10 @@ function start() {
   connection = connect("/ws/regie", (next) => {
     $("login").hidden = true;
     $("app").hidden = false;
+    // nach einem Neuverbinden wieder so viele Fotos anfordern wie zuvor
+    if (wantedShown > PAGE && next.frei.length < Math.min(wantedShown, next.status.bilder)) {
+      connection?.send({ gezeigt: wantedShown });
+    }
     render(next);
   }, (status) => {
     if (status === "login") showLogin();
@@ -177,6 +190,16 @@ for (const element of document.querySelectorAll("[data-tab]")) {
 $("pause").addEventListener("click", () => act("pause", { wert: !state.pause }));
 $("logo").addEventListener("click", () => act("nur_logo", { wert: !state.nur_logo }));
 confirmTwice($("all"), "Alle freigeben", () => act("alle_freigeben"));
+
+$("mehr").addEventListener("click", () => {
+  wantedShown += PAGE;
+  connection?.send({ gezeigt: wantedShown });
+});
+confirmTwice($("newDay"), "Neuer Tag beginnen", () => {
+  wantedShown = PAGE;
+  act("neuer_tag");
+});
+$("undoDay").addEventListener("click", () => act("tag_zurueck"));
 
 selectTab(tab);
 start();

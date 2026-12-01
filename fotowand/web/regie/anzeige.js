@@ -92,7 +92,8 @@ export function createDisplayPanel({ root, onLogin }) {
       message(`Bitte eine Zahl zwischen ${field.min} und ${field.max}.`);
       return;
     }
-    const value = field.name === "max_gross" ? Math.round(read(field)) : read(field);
+    const whole = field.name === "max_gross" || field.name === "rotation";
+    const value = whole ? Math.round(read(field)) : read(field);
     sending = sending
       .then(async () => {
         if (!(await post("/api/anzeige", { ort, werte: { [field.name]: value } }))) await load();

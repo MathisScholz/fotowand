@@ -5,16 +5,17 @@ import json
 import os
 import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 from PIL import Image, ImageFilter, ImageOps
 
 from fotowand.config import MODI
-from fotowand.filter.photo import BrokenPhoto, find_photos, load_photo
+from fotowand.filter.photo import BrokenPhoto, load_photo, scan_photos
 
 KINDS = ("gross", "klein", "grund")
 PORTION = 8  # neue Bilder je Durchlauf, damit auch eine ganze Karte laufend erscheint
+RECHECK_S = 60  # so selten wird geprüft, ob zu bekannten Fotos noch alle Ableitungen da sind
 
 
 @dataclass
@@ -35,6 +36,7 @@ class Library:
         self.state_file = data_dir / "state.json"
         self.backup_file = data_dir / "state.json.bak"
         self.removed_file = data_dir / "entfernt.txt"
+        self.index_file = data_dir / "dateien.json"  # welche Datei zu welchem Bild gehört
         self.source.mkdir(parents=True, exist_ok=True)
         self.cache.mkdir(parents=True, exist_ok=True)
         self.mode = default_mode
@@ -42,14 +44,20 @@ class Library:
         self.logo_only = False
         self._notices: dict[str, str] = {}  # je Ursache ein Hinweis, damit keiner einen anderen verdeckt
         self._removed: set[str] = set()
+        self.day_start = 0.0  # "Neuer Tag": früher Freigegebenes bleibt von den Anzeigen
+        self.day_previous: float | None = None
+        self.recheck_s = RECHECK_S
+        self._checked_at = time.monotonic()
         self._dirty = False
         self._clock = clock
         self._entries: dict[str, Entry] = {}
-        self._seen: dict[Path, tuple[int, int]] = {}
-        self._done: dict[Path, tuple[tuple[int, int], str | None]] = {}
+        self._seen: dict[str, tuple[int, int]] = {}
+        self._done: dict[str, tuple[tuple[int, int], str | None]] = {}
         self._lock = threading.RLock()
         self._taking = threading.RLock()  # Überwachung und "Zeigen" verarbeiten nie gleichzeitig
+        self._index_changed = False
         self._load()
+        self._load_index()
 
     # --- Zustand ---
 
@@ -76,7 +84,11 @@ class Library:
                 continue
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                entries = {item["id"]: Entry(**item) for item in data["fotos"]}
+                # Felder aus neueren Versionen stören nicht
+                known_fields = {f.name for f in fields(Entry)}
+                entries = {
+                    item["id"]: Entry(**{k: v for k, v in item.items() if k in known_fields}) for item in data["fotos"]
+                }
                 mode, paused, logo_only = data["modus"], bool(data["pause"]), bool(data["nur_logo"])
                 if mode not in MODI:
                     raise ValueError(mode)
@@ -84,6 +96,9 @@ class Library:
                 broken.append(path)
                 continue
             self.mode, self.paused, self.logo_only, self._entries = mode, paused, logo_only, entries
+            start, previous = data.get("tag_start"), data.get("tag_vorher")
+            self.day_start = float(start) if isinstance(start, (int, float)) else 0.0
+            self.day_previous = float(previous) if isinstance(previous, (int, float)) else None
             loaded = True
             break
 
@@ -120,7 +135,9 @@ class Library:
                 "modus": self.mode,
                 "pause": self.paused,
                 "nur_logo": self.logo_only,
-                "fotos": [asdict(entry) for entry in self._entries.values()],
+                "tag_start": self.day_start,
+                "tag_vorher": self.day_previous,
+                "fotos": [vars(entry) for entry in self._entries.values()],  # asdict wäre bei tausenden zu langsam
             },
             ensure_ascii=False,
         )
@@ -142,11 +159,59 @@ class Library:
             self._dirty = False
             self._notices.pop("speichern", None)
 
+    # --- Datei-Verzeichnis: erspart nach einem Neustart, alle Fotos erneut zu lesen ---
+
+    def _load_index(self) -> None:
+        try:
+            items = json.loads(self.index_file.read_text(encoding="utf-8")).items()
+            for name, (size, mtime, id) in items:
+                # Nur was der Zustand kennt; alles andere wird neu gelesen
+                if id in self._entries or id in self._removed:
+                    path = str(self.source / name)
+                    self._seen[path] = (size, mtime)
+                    self._done[path] = ((size, mtime), id)
+        except (OSError, ValueError, TypeError, AttributeError):
+            self._seen.clear()
+            self._done.clear()
+
+    def _save_index(self) -> None:
+        prefix = len(str(self.source)) + 1
+        index = {
+            path[prefix:].replace(os.sep, "/"): [*signature, id]
+            for path, (signature, id) in list(self._done.items())
+            if id and path in self._seen
+        }
+        try:
+            temporary = self.index_file.with_name(self.index_file.name + ".tmp")
+            temporary.write_text(json.dumps(index), encoding="utf-8")
+            os.replace(temporary, self.index_file)
+            self._index_changed = False
+        except OSError:
+            pass  # dann liest der nächste Start eben alles neu
+
     # --- Abfragen ---
 
     def entries(self, status: str) -> list[Entry]:
         with self._lock:
             return sorted((e for e in self._entries.values() if e.status == status), key=lambda e: e.released)
+
+    def visible(self) -> list[Entry]:
+        """Freigegebene Fotos seit dem letzten "Neuer Tag", ältestes zuerst."""
+        with self._lock:
+            return [entry for entry in self.entries("frei") if entry.released >= self.day_start]
+
+    def new_day(self) -> None:
+        with self._lock:
+            self.day_previous, self.day_start = self.day_start, self._clock()
+            self._save()
+
+    def undo_new_day(self) -> bool:
+        with self._lock:
+            if self.day_previous is None:
+                return False
+            self.day_start, self.day_previous = self.day_previous, None
+            self._save()
+            return True
 
     def get(self, id: str) -> Entry | None:
         return self._entries.get(id)
@@ -158,7 +223,8 @@ class Library:
 
     def _set_status(self, entry: Entry, status: str) -> None:
         entry.status = status
-        if not entry.quiet:  # nachträglich gezeigte behalten ihren Platz in der Reihenfolge
+        # Nachträglich gezeigte behalten ihren Platz in der Reihenfolge, außer er läge vor dem Tagesanfang
+        if not entry.quiet or entry.released < self.day_start:
             entry.released = self._clock()
 
     def release(self, id: str) -> bool:
@@ -215,22 +281,23 @@ class Library:
     def scan(self) -> bool:
         ready = []
         seen = {}
-        for path in find_photos(self.source):
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            signature = (stat.st_size, stat.st_mtime_ns)
+        recheck = time.monotonic() - self._checked_at >= self.recheck_s
+        if recheck:
+            self._checked_at = time.monotonic()
+        for path, size, mtime in scan_photos(self.source):
+            signature = (size, mtime)
             seen[path] = signature
             if self._seen.get(path) != signature:
                 continue  # noch in Bewegung
             done = self._done.get(path)
             if done and done[0] == signature:
+                if not recheck:
+                    continue
                 id = done[1]
                 entry = self._entries.get(id) if id else None
                 if entry is None or entry.status == "entfernt" or self._complete(id):
                     continue
-            ready.append((stat.st_mtime_ns, path.name, path, signature))
+            ready.append((mtime, os.path.basename(path), path, signature))
         self._seen = seen
         with self._lock:
             present = {f"datei:{path}" for path in seen}
@@ -243,9 +310,14 @@ class Library:
 
         added = 0
         for _, _, path, signature in sorted(ready):
-            added += self._take(path, signature)
+            added += self._take(Path(path), signature, save=False)
             if added >= PORTION:
                 break
+        if added:  # einmal je Portion statt je Foto
+            with self._lock:
+                self._save()
+        if self._index_changed:
+            self._save_index()
         return added > 0 or retried
 
     def show_now(self, path: Path) -> bool:
@@ -256,11 +328,12 @@ class Library:
             return False
         self._take(path, (stat.st_size, stat.st_mtime_ns))
         with self._lock:
-            done = self._done.get(path)
+            done = self._done.get(str(path))
             entry = self._entries.get(done[1]) if done and done[1] else None
             if entry is None or entry.status == "entfernt":
                 return False
-            if entry.status == "wartet":
+            # auch ein Foto von vor "Neuer Tag" muss jetzt wirklich erscheinen
+            if entry.status == "wartet" or entry.released < self.day_start:
                 self._set_status(entry, "frei")
                 self._save()
             return True
@@ -277,32 +350,33 @@ class Library:
             return False
         self._take(path, (stat.st_size, stat.st_mtime_ns))
         with self._lock:
-            done = self._done.get(path)
+            done = self._done.get(str(path))
             entry = self._entries.get(done[1]) if done and done[1] else None
             if entry is None or entry.status == "entfernt":
                 return False
             entry.quiet = True
             # Einsortiert nach Aufnahmezeit (die trägt die Datei): Die Anzeigen halten nur die
             # neuesten Bilder, nachgeholte dürfen laufende nicht verdrängen.
-            entry.released = min(stat.st_mtime, self._clock())
+            entry.released = max(min(stat.st_mtime, self._clock()), self.day_start)
             self._save()
             return True
 
-    def _take(self, path: Path, signature: tuple[int, int]) -> bool:
+    def _take(self, path: Path, signature: tuple[int, int], save: bool = True) -> bool:
         with self._taking:
-            return self._take_one(path, signature)
+            return self._take_one(path, signature, save)
 
-    def _take_one(self, path: Path, signature: tuple[int, int]) -> bool:
+    def _take_one(self, path: Path, signature: tuple[int, int], save: bool) -> bool:
         try:
             id = hashlib.sha256(path.read_bytes()).hexdigest()[:20]
             entry = self._entries.get(id)
             if id in self._removed or (entry and self._complete(id)):
-                self._done[path] = (signature, id)
+                self._done[str(path)] = (signature, id)
+                self._index_changed = True
                 return False
             photo = load_photo(path, 1920)
             size = self._derive(id, Image.fromarray(photo.image))
         except BrokenPhoto:
-            self._done[path] = (signature, None)  # erst bei Änderung erneut versuchen
+            self._done[str(path)] = (signature, None)  # erst bei Änderung erneut versuchen
             return False
         except OSError as error:
             with self._lock:
@@ -310,12 +384,14 @@ class Library:
             return False
         with self._lock:
             self._notices.pop(f"datei:{path}", None)
-            self._done[path] = (signature, id)
+            self._done[str(path)] = (signature, id)
+            self._index_changed = True
             if id not in self._entries:
                 status = "frei" if self.mode == "automatisch" else "wartet"
                 name = path.relative_to(self.source).as_posix()
                 self._entries[id] = Entry(id, name, *size, status, self._clock())
-                self._save()
+                if save:
+                    self._save()
         return True
 
     def _derive(self, id: str, image: Image.Image) -> tuple[int, int]:

@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -22,15 +23,37 @@ class Photo:
     time_from_exif: bool
 
 
-def find_photos(folder: Path) -> list[Path]:
-    found = (
-        path for path in folder.rglob("*")
-        if path.suffix.lower() in (".jpg", ".jpeg")
-        and not any(part.startswith(".") for part in path.relative_to(folder).parts)
-        and path.is_file()
-    )
+def scan_photos(folder: Path) -> list[tuple[str, int, int]]:
+    """(Pfad, Größe, Änderungszeit in ns) aller JPEGs, auch in Unterordnern, ohne versteckte.
+
+    Nutzt os.scandir: Auch bei tausenden Fotos schnell, unter Windows ohne zusätzliche Abfrage je Datei.
+    """
+    found = []
+    todo = [(str(folder), "")]
+    while todo:
+        directory, relative = todo.pop()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    name = entry.name
+                    if name.startswith("."):
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            todo.append((entry.path, f"{relative}{name}/"))
+                        elif name.lower().endswith((".jpg", ".jpeg")) and entry.is_file():
+                            stat = entry.stat()
+                            found.append((relative + name, entry.path, stat.st_size, stat.st_mtime_ns))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
     # gleiche Reihenfolge auf Mac und Windows
-    return sorted(found, key=lambda path: path.relative_to(folder).as_posix())
+    return [(path, size, mtime) for _, path, size, mtime in sorted(found)]
+
+
+def find_photos(folder: Path) -> list[Path]:
+    return [Path(path) for path, _, _ in scan_photos(folder)]
 
 
 def _exif_time(image: Image.Image) -> float | None:

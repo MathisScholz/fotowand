@@ -70,3 +70,5 @@ select{font:inherit;min-height:48px;border-radius:8px;border:1px solid var(--lin
 #neupruefen{width:100%}
 #neupruefen:disabled{opacity:.5;cursor:default}
 #pruefung{font-weight:600;margin:10px 0 16px}
+#mehr{width:100%;margin-top:16px}
+#frei .hinweis{margin:10px 0 16px}

@@ -150,6 +150,7 @@ def test_missing_derivative_is_rebuilt(tmp_path):
     scan_twice(library)
     [entry] = library.entries("frei")
     library.file(entry.id, "klein").unlink()
+    library.recheck_s = 0  # sonst erst nach einer Minute
     library.scan()
     assert library.file(entry.id, "klein").exists()
     assert len(library.entries("frei")) == 1
