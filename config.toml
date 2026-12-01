@@ -56,6 +56,12 @@ daten = "data"
 # Beim allerersten Start: "automatisch" oder "halbautomatisch"
 modus = "automatisch"
 
+[karte]
+# Eingesteckte Speicherkarten selbst erkennen und neue Fotos in den Eingang kopieren
+aktiv = true
+# Unter Windows beim Start die Statusseite für Fotografen im Vollbild öffnen
+statusseite_oeffnen = true
+
 [anzeige]
 # "hero" (neues Bild groß über Collage), "einzel" (ein Bild mit Bewegung),
 # "reihen" (Bildreihen gleicher Höhe), "polaroid" (Stapel) oder "diashow" (klassisch, der Reihe nach)

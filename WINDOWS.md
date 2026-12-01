@@ -21,6 +21,15 @@ Das Programm läuft nur auf dem **Upload-Laptop** (dort kommen die Fotos an). Al
    Am Ende muss **„Alles in Ordnung.“** stehen. Sonst die komplette Ausgabe aufheben. Bei einer Meldung zu fehlenden `DLL`-Dateien zuerst „Microsoft Visual C++ Redistributable (x64)“ von Microsoft installieren und den Test wiederholen.
 5. In `config.toml` eine feste PIN setzen: `pin = "…"` (sonst bei jedem Start eine neue).
 
+## Speicherkarten (Upload-Laptop)
+
+- **Automatische Wiedergabe abschalten:** Einstellungen → Bluetooth und Geräte → Automatische Wiedergabe → **Aus**. Sonst öffnet Windows beim Einstecken Fenster, und die Foto-App bietet an, nach dem Import zu **löschen**.
+- Fragt Windows, ob eine Karte **formatiert** werden soll: immer **Abbrechen**.
+- Kartenleser prüfen: im Programmordner `uv run --offline fotowand kartentest`, dann eine Karte einstecken. Es wird nichts kopiert.
+- Beim Start öffnet sich die **Statusseite** im Vollbild (Edge). Verlassen mit **Alt+F4**; neu öffnen: `http://localhost:8000/karte`.
+- Ist eine feste PIN gesetzt, wird das Startfenster minimiert. Wer Zugriff auf den Laptop hat, kann es trotzdem schließen: Gerät beaufsichtigen oder für Fotografen ein eigenes Windows-Konto verwenden.
+- Weil die Statusseite den Bildschirm belegt, läuft die **Regie** am besten auf einem anderen Gerät.
+
 ## Netzwerk
 
 - Alle Geräte ins selbe Netz (am besten per Kabel, ein eigener Router).
@@ -42,7 +51,7 @@ Das Programm läuft nur auf dem **Upload-Laptop** (dort kommen die Fotos an). Al
 - **Nicht in das Startfenster klicken** (hält das Programm an; mit Esc geht es weiter).
 - Anzeige-Laptops: `http://<IP>:8000/display` bzw. `http://<IP>:8000/display?ort=2` in Edge oder Chrome öffnen, dann Taste **F**.
 - Regie: `http://<IP>:8000/regie`.
-- Fotos nach `C:\Fotowand\data\eingang` **kopieren**, je Karte in einen eigenen Unterordner.
+- Speicherkarte einstecken genügt (siehe oben). Von Hand geht weiterhin: nach `C:\Fotowand\data\eingang` **kopieren**, je Karte in einen eigenen Unterordner.
 
 ## Wenn etwas hakt
 

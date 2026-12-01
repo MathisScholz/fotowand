@@ -36,6 +36,8 @@ QUIET_AGE = 3600.0  # so alt meldet der Stand nachträglich gezeigte Fotos
 HEARTBEAT = 5.0
 SEND_TIMEOUT = 10.0
 FILTER_SILENCE_S = 15.0
+CARD_SILENCE_S = 15.0
+LOW_SPACE = 10 * 10**9
 FILTER_GRACE_S = 20.0  # so lange darf der Filter nach dem Start brauchen
 log = logging.getLogger("fotowand.server")
 
@@ -124,6 +126,32 @@ class Wall:
     def anzeige(self, place: str):
         return self.display.effective(self.config, place)
 
+    def card_state(self) -> dict:
+        path = self.data / "logs" / "karte.json"
+        try:
+            if time.time() - path.stat().st_mtime > CARD_SILENCE_S:
+                return {"zustand": "steht"}
+            status = json.loads(path.read_text(encoding="utf-8"))
+            return status if isinstance(status, dict) else {"zustand": "steht"}
+        except (OSError, ValueError):
+            return {"zustand": "steht"}
+
+    def card_hints(self) -> list[str]:
+        hints = []
+        ran = (self.data / "logs" / "karte.json").exists()
+        if self.config.karte.aktiv and ran and self.card_state()["zustand"] == "steht":
+            hints.append(
+                "Der Kartenteil läuft nicht: Eingesteckte Karten werden nicht kopiert. "
+                "Details in data/logs/karte.log."
+            )
+        try:
+            free = shutil.disk_usage(self.data).free
+        except OSError:
+            return hints
+        if free < LOW_SPACE:
+            hints.append(f"Wenig Speicherplatz auf dem Laptop: noch {free / 1e9:.0f} GB.")
+        return hints
+
     def logo(self, place: str) -> Path | None:
         return self.display.logo(self.config, self.config_path.parent, place)
 
@@ -195,6 +223,7 @@ class Wall:
                 "Details in data/logs/filter.log."
             )
         _, tuned, tuning_error = tuning.effective(self.config.filter, self.data)
+        hints += self.card_hints()
         hints += [text for text in (self.config_error, tuning_error, *self.library.warnings) if text]
         if tuned:
             hints.append(
@@ -284,6 +313,15 @@ def create_app(
     @app.get("/display")
     def display_page():
         return FileResponse(WEB / "display" / "index.html")
+
+    @app.get("/karte")
+    def card_page():
+        return FileResponse(WEB / "karte" / "index.html")
+
+    @app.get("/api/karte")
+    def card_status():
+        # ohne Anmeldung: zeigt nur Zahlen, keine Fotos
+        return wall.card_state()
 
     @app.get("/regie")
     def operator_page():

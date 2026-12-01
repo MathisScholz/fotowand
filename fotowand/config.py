@@ -62,11 +62,19 @@ class AnzeigeConfig:
 
 
 @dataclass(frozen=True)
+class KarteConfig:
+    aktiv: bool = True
+    statusseite_oeffnen: bool = True
+    quellen: str = ""  # nur für Proben: Ordner statt Laufwerke, mit ";" getrennt
+
+
+@dataclass(frozen=True)
 class AppConfig:
     filter: FilterConfig
     server: ServerConfig
     anzeige: AnzeigeConfig
     orte: dict[str, AnzeigeConfig]
+    karte: KarteConfig = KarteConfig()
 
     def ort(self, name: str) -> AnzeigeConfig:
         return self.orte.get(ort_id(name), self.anzeige)
@@ -88,7 +96,7 @@ def ort_name(id: str) -> str:
 
 VARIANTEN = ("ganz", "ausschnitt")
 MODI = ("automatisch", "halbautomatisch")
-ABSCHNITTE = ("filter", "server", "anzeige", "orte")
+ABSCHNITTE = ("filter", "server", "anzeige", "orte", "karte")
 AUSWAHL = {"variante": VARIANTEN, "modus": MODI, "layout": ("hero", "einzel", "reihen", "polaroid", "diashow")}
 FARBEN = ("akzent", "hintergrund")
 
@@ -178,6 +186,7 @@ def load_config(path: Path) -> AppConfig:
         check_section(ServerConfig, data.get("server", {}), "server"),
         anzeige,
         displays,
+        check_section(KarteConfig, data.get("karte", {}), "karte"),
     )
 
 

@@ -23,6 +23,17 @@ Doppelklick auf `start.command` (Mac) oder `start.bat` (Windows). Das Fenster ze
 - **Jede Karte in einen eigenen Unterordner** kopieren (z. B. `eingang/Karte 3`). Sonst fragt der Finder oder Explorer bei gleichen Namen „Ersetzen?“, und ein noch nicht geprüftes Foto ginge dabei verloren.
 - Windows: **nicht in das Startfenster klicken.** Das hält das Programm an (mit Esc geht es weiter).
 
+## Speicherkarten
+
+Karte einstecken genügt: Die Fotowand erkennt Laufwerke mit Ordner `DCIM`, kopiert nur neue JPEGs und **schreibt nie auf die Karte**. Die Statusseite `http://localhost:8000/karte` zeigt „Bitte Karte einstecken“, den Fortschritt und „Fertig. Die Karte kann entnommen werden“.
+
+- Immer eine Karte nach der anderen.
+- Nur JPEGs (RAW wird ignoriert). Kameras oder Handys ohne Laufwerksbuchstaben werden nicht erkannt.
+- Dieselbe Karte darf erneut eingesteckt werden, es kommen nur neue Fotos.
+- Wurde sie zu früh gezogen, noch einmal einstecken.
+- Prüfen, was von eurem Leser erkannt wird: `uv run --offline fotowand kartentest` (kopiert nichts).
+- Abschalten: `[karte] aktiv = false` in `config.toml`. Dann wie bisher von Hand nach `data/eingang` kopieren.
+
 ## Anzeigen
 
 - Beide Displays sind auch über die **IP-Adresse** des Laptops erreichbar, von jedem Rechner im selben Netz. Das Startfenster zeigt die Adressen: `http://<Adresse>:8000/display` und `…/display?ort=2`.
