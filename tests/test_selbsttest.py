@@ -11,7 +11,7 @@ def test_self_check_runs_the_whole_chain_and_leaves_nothing_behind(capsys):
     before = children()
     assert cli.main(["selbsttest"]) == 0
     output = capsys.readouterr().out
-    for step in ("Fotowand gestartet", "Filter läuft", "Foto geprüft und auf der Anzeige", "Regie", "Alles in Ordnung"):
+    for step in ("Fotowand gestartet", "Filter läuft", "Karte kopiert", "Foto geprüft und auf der Anzeige", "Regie", "Alles in Ordnung"):
         assert step in output, output
     assert children() == before
 

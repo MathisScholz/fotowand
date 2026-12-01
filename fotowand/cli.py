@@ -6,6 +6,7 @@ import socket
 import sys
 import time
 import traceback
+import urllib.request
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -13,7 +14,8 @@ from pathlib import Path
 import numpy as np
 import uvicorn
 
-from fotowand import selftest
+from fotowand import selftest, windows
+from fotowand.cards import CardImporter, card_files, list_cards
 from fotowand.config import VARIANTEN, ConfigError, data_folder, load_config, load_filter_config
 from fotowand.filter.faces import FaceAnalyzer
 from fotowand.filter.photo import BrokenPhoto, find_photos, load_photo
@@ -182,6 +184,63 @@ def _print_addresses(port: int) -> None:
         print(f"  Regie: http://{address}:{port}/regie")
 
 
+def cards_enabled(config) -> bool:
+    """Echte Laufwerke nur unter Windows: Anderswo landeten sonst private Kamerakarten auf der Wand."""
+    return config.karte.aktiv and (sys.platform == "win32" or bool(config.karte.quellen))
+
+
+def _card_finder(config, data: Path):
+    if config.karte.quellen:  # Proben: vorgegebene Ordner, nie echte Laufwerke
+        sources = [Path(part) for part in config.karte.quellen.split(";") if part]
+        return lambda: [source for source in sources if (source / "DCIM").is_dir()]
+    return lambda: list_cards(data)
+
+
+def _card(args) -> None:
+    config_path = Path(args.config)
+    config = load_config(config_path)
+    data = data_folder(config_path, config)
+    lock = hold(data, "karte")  # noqa: F841 - bis zum Programmende gehalten
+    windows.silence_drive_dialogs()
+    since = datetime.strptime(config.karte.ab, "%Y-%m-%d").timestamp() if config.karte.ab else 0.0
+    importer = CardImporter(
+        data, _card_finder(config, data), report=lambda text: print(text, flush=True),
+        extra_status={"autoplay": windows.autoplay_enabled()}, since=since,
+    )
+    print("Wartet auf Speicherkarten.", flush=True)
+    while True:
+        try:
+            busy = importer.step()
+        except Exception:  # eine seltsame Karte darf den Kartenteil nicht beenden
+            traceback.print_exc()
+            time.sleep(2)
+            continue
+        if not busy:
+            time.sleep(1)
+
+
+def _card_check(args) -> None:
+    """Zeigt, was von einer Karte erkannt wird und wie schnell sie liest. Kopiert nichts."""
+    config_path = Path(args.config)
+    config = load_config(config_path)
+    find = _card_finder(config, data_folder(config_path, config))
+    windows.silence_drive_dialogs()
+    print("Warte auf eine Speicherkarte mit Ordner DCIM … (Strg+C beendet)", flush=True)
+    while not (found := find()):
+        time.sleep(1)
+    for card in found:
+        pictures, raw, unreadable = card_files(card)
+        size = sum(item[1] for item in pictures)
+        print(f"{card}: {len(pictures)} JPEG ({size / 1e9:.2f} GB), {raw} RAW-Dateien, {unreadable} nicht lesbar")
+        read, start = 0, time.perf_counter()
+        for path, _, _ in pictures[:30]:
+            read += len(path.read_bytes())
+        if read:
+            speed = read / 1e6 / max(time.perf_counter() - start, 1e-6)
+            print(f"Lesegeschwindigkeit etwa {speed:.0f} MB/s, ganze Karte rund {size / 1e6 / speed:.0f} s")
+    print(f"Automatische Wiedergabe in Windows: {windows.autoplay_enabled()} (False ist richtig)" if windows.WINDOWS else "")
+
+
 def _port_is_free(port: int) -> bool:
     with socket.socket() as local:  # ein Programm, das nur auf diesem Rechner lauscht
         local.settimeout(0.5)
@@ -197,6 +256,14 @@ def _port_is_free(port: int) -> bool:
     return True
 
 
+def _answers(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=1):
+            return True
+    except OSError:
+        return False
+
+
 def _start(args) -> None:
     config_path = Path(args.config).resolve()
     config = load_config(config_path)
@@ -208,8 +275,10 @@ def _start(args) -> None:
     (data / "eingang").mkdir(parents=True, exist_ok=True)
     pin = config.server.pin or f"{secrets.randbelow(1_000_000):06d}"
     base = [sys.executable, "-m", "fotowand"]
+    with_cards = cards_enabled(config)
+    parts = ["server", "filter", *(["karte"] if with_cards else [])]
     supervisor = Supervisor(
-        {name: [*base, name, "--config", str(config_path)] for name in ("server", "filter")},
+        {name: [*base, name, "--config", str(config_path)] for name in parts},
         data / "logs",
         env={"FOTOWAND_PIN": pin},
         report=lambda text: print(f"{datetime.now():%H:%M:%S} {text}", flush=True),
@@ -225,11 +294,27 @@ def _start(args) -> None:
     print("Fotowand läuft. Beenden mit Strg+C.")
     print(f"Fotos hier hineinkopieren: {data / 'eingang'}")
     _print_addresses(port)
+    page = f"http://localhost:{port}/karte"
+    if with_cards:
+        print(f"Statusseite für Fotografen: {page}")
+        if config.karte.ab:
+            print(f"Von Speicherkarten werden nur Fotos ab {config.karte.ab} kopiert.")
+    elif config.karte.aktiv:
+        print("Speicherkarten werden nur unter Windows erkannt.")
     print(f"PIN für die Regie: {pin}", flush=True)
     keep_awake()
+    windows.quiet_console(minimize=False)
+    open_page = with_cards and config.karte.statusseite_oeffnen
     try:
         while True:
             supervisor.step()
+            if open_page and _answers(page):
+                open_page = False
+                if windows.open_status_page(page, data / "edge-profil"):
+                    # Mit zufälliger PIN muss das Fenster lesbar bleiben
+                    windows.quiet_console(minimize=bool(config.server.pin))
+                else:
+                    print(f"Statusseite bitte selbst im Browser öffnen: {page}", flush=True)
             time.sleep(1)
     finally:
         supervisor.stop()
@@ -284,6 +369,14 @@ def main(argv: list[str] | None = None) -> int:
     start = commands.add_parser("start", help="Alles starten: Filter und Fotowand")
     start.add_argument("--config", default=str(ROOT / "config.toml"))
     start.set_defaults(run=_start)
+
+    for name, run, text in (
+        ("karte", _card, "Speicherkarten erkennen und kopieren"),
+        ("kartentest", _card_check, "Kartenleser prüfen, ohne etwas zu kopieren"),
+    ):
+        command = commands.add_parser(name, help=text)
+        command.add_argument("--config", default=str(ROOT / "config.toml"))
+        command.set_defaults(run=run)
 
     server = commands.add_parser("server", help="Fotowand starten (Anzeige und Regie)")
     server.add_argument("--config", default=str(ROOT / "config.toml"))

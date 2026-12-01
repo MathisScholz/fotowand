@@ -2,6 +2,7 @@ import math
 import re
 import tomllib
 from dataclasses import asdict, dataclass, fields
+from datetime import datetime
 from pathlib import Path
 
 
@@ -62,11 +63,20 @@ class AnzeigeConfig:
 
 
 @dataclass(frozen=True)
+class KarteConfig:
+    aktiv: bool = True
+    statusseite_oeffnen: bool = True
+    ab: str = ""  # "JJJJ-MM-TT": ältere Fotos bleiben auf der Karte
+    quellen: str = ""  # nur für Proben: Ordner statt Laufwerke, mit ";" getrennt
+
+
+@dataclass(frozen=True)
 class AppConfig:
     filter: FilterConfig
     server: ServerConfig
     anzeige: AnzeigeConfig
     orte: dict[str, AnzeigeConfig]
+    karte: KarteConfig = KarteConfig()
 
     def ort(self, name: str) -> AnzeigeConfig:
         return self.orte.get(ort_id(name), self.anzeige)
@@ -88,7 +98,7 @@ def ort_name(id: str) -> str:
 
 VARIANTEN = ("ganz", "ausschnitt")
 MODI = ("automatisch", "halbautomatisch")
-ABSCHNITTE = ("filter", "server", "anzeige", "orte")
+ABSCHNITTE = ("filter", "server", "anzeige", "orte", "karte")
 AUSWAHL = {"variante": VARIANTEN, "modus": MODI, "layout": ("hero", "einzel", "reihen", "polaroid", "diashow")}
 FARBEN = ("akzent", "hintergrund")
 
@@ -151,6 +161,14 @@ def check_section(cls, section, name: str, base=None):
     return cls(**values)
 
 
+def _is_date(text: str) -> bool:
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", text))
+
+
 def load_config(path: Path) -> AppConfig:
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
@@ -164,6 +182,9 @@ def load_config(path: Path) -> AppConfig:
             expected = ", ".join(f"[{section}]" for section in ABSCHNITTE)
             raise ConfigError(f"Unbekannt oder außerhalb eines Abschnitts in {path.name}: {name} (erwartet: {expected})")
 
+    karte = check_section(KarteConfig, data.get("karte", {}), "karte")
+    if karte.ab and not _is_date(karte.ab):
+        raise ConfigError(f'[karte] ab muss ein Datum wie "2026-12-05" sein, ist aber: {karte.ab!r}')
     anzeige = check_section(AnzeigeConfig, data.get("anzeige", {}), "anzeige")
     places = data.get("orte", {})
     if not isinstance(places, dict):
@@ -178,6 +199,7 @@ def load_config(path: Path) -> AppConfig:
         check_section(ServerConfig, data.get("server", {}), "server"),
         anzeige,
         displays,
+        karte,
     )
 
 

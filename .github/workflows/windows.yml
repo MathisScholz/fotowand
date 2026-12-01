@@ -27,10 +27,15 @@ jobs:
         if: success() || failure()
         continue-on-error: true
         run: uv run --offline python tools/lastprobe.py
+      - name: Kartenprobe mit Laufwerksbuchstaben
+        if: success() || failure()
+        run: uv run --offline python tools/kartenprobe.py
       - name: start.bat
         if: success() || failure()
         shell: pwsh
         run: |
+          # kein Vollbild-Browser auf dem Testrechner
+          (Get-Content config.toml -Raw -Encoding utf8) -replace 'statusseite_oeffnen = true', 'statusseite_oeffnen = false' | Set-Content config.toml -Encoding utf8
           $p = Start-Process cmd -ArgumentList '/c', 'start.bat < NUL > startbat.log 2>&1' -PassThru
           $ok = $false
           foreach ($i in 1..90) {
@@ -44,3 +49,4 @@ jobs:
           Write-Host "--- filter.log ---"; Get-Content data/logs/filter.log -Encoding utf8 -ErrorAction SilentlyContinue | Select-Object -Last 20
           if (-not $ok) { Write-Error "start.bat: Anzeige nicht erreichbar"; exit 1 }
           if (-not (Test-Path data/logs/filter.lebt)) { Write-Error "start.bat: Filter läuft nicht"; exit 1 }
+          if (-not (Test-Path data/logs/karte.json)) { Write-Error "start.bat: Kartenteil läuft nicht"; exit 1 }

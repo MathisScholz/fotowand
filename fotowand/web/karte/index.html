@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Speicherkarte</title>
+<link rel="stylesheet" href="/static/karte/karte.css">
+<link rel="icon" href="data:,">
+</head>
+<body data-zustand="warten">
+<main aria-live="polite">
+  <h1 id="title">Bitte warten</h1>
+  <p id="count"></p>
+  <progress id="bar" max="1" value="0" hidden></progress>
+  <p id="text"></p>
+  <p id="autoplay" hidden>Hinweis für den Veranstalter: In Windows ist die automatische Wiedergabe eingeschaltet. Bitte abschalten.</p>
+</main>
+<footer id="today"></footer>
+<script type="module" src="/static/karte/karte.js"></script>
+</body>
+</html>

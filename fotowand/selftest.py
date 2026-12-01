@@ -70,7 +70,13 @@ def run(report=print) -> int:
     folder = Path(tempfile.mkdtemp(prefix="fotowand-selbsttest-"))
     port = _free_port()
     config = folder / "config.toml"
-    config.write_text(f'[server]\nport = {port}\npin = "{PIN}"\ndaten = "Prüfung ä"\n', encoding="utf-8")
+    card = folder / "Karte ö"  # eine nachgestellte Karte, nie ein echtes Laufwerk
+    (card / "DCIM" / "100TEST").mkdir(parents=True)
+    config.write_text(
+        f'[server]\nport = {port}\npin = "{PIN}"\ndaten = "Prüfung ä"\n'
+        f'[karte]\nstatusseite_oeffnen = false\nquellen = "{(folder / "eingesteckt").as_posix()}"\n',
+        encoding="utf-8",
+    )
     data = folder / "Prüfung ä"  # Umlaute und Leerzeichen im Pfad müssen funktionieren
     log = (folder / "start.log").open("wb")
     process = subprocess.Popen(
@@ -89,9 +95,14 @@ def run(report=print) -> int:
             return 1
         report("OK  Filter läuft")
 
-        make_photo(folder / "foto.jpg")
-        shutil.copy(folder / "foto.jpg", data / "eingang" / "Gäste 1.jpg")
+        make_photo(card / "DCIM" / "100TEST" / "Gäste 1.jpg")
         started = time.monotonic()
+        card.rename(folder / "eingesteckt")
+        status = data / "logs" / "karte.json"
+        if not _until(lambda: status.exists() and '"fertig"' in status.read_text(encoding="utf-8"), PHOTO_TIMEOUT_S):
+            report("FEHLER: Die Karte wurde nicht kopiert.")
+            return 1
+        report("OK  Karte kopiert")
         with connect(f"ws://127.0.0.1:{port}/ws/display", max_size=None) as display:
             def photos():
                 return json.loads(display.recv(timeout=10))["fotos"]
