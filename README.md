@@ -1,6 +1,8 @@
 # Live-Fotowand
 
-Fotos von der Speicherkarte erscheinen nach kurzer Zeit animiert auf einer oder mehreren Leinwänden. Alles läuft ohne Internet auf dem Regie-Laptop.
+Fotos von der Speicherkarte erscheinen nach kurzer Zeit animiert auf einer oder mehreren Leinwänden. Gedacht für Veranstaltungen: Ein Laptop nimmt die Fotos von den Karten entgegen, prüft sie mit einer Gesichts- und Schärfeerkennung und zeigt sie auf Displays im selben Netz. Gesteuert wird per Browser in der „Regie“.
+
+Alles läuft **lokal und ohne Internet**. Das Programm ist nicht für das offene Internet gedacht: Die Anzeige braucht keinen Login, nur die Regie ist per PIN geschützt. Es sollte nur in einem eigenen Netz laufen, das du kontrollierst. Fotos und Berichte bleiben auf dem Laptop; das Repository enthält keine Fotos.
 
 ## Einmalig einrichten (mit Internet)
 

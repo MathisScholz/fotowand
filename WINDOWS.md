@@ -9,7 +9,7 @@ Das Programm läuft nur auf dem **Upload-Laptop** (dort kommen die Fotos an). Al
    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
    ```
    Danach das Fenster schließen.
-2. **Programm holen.** Auf GitHub angemeldet im Repository **Code → Download ZIP**. Entpacken nach `C:\Fotowand`. Nicht in einen Ordner, den OneDrive oder ein anderes Programm synchronisiert (auch nicht „Desktop“ oder „Dokumente“, wenn OneDrive dort sichert).
+2. **Programm holen.** Auf GitHub im Repository **Code → Download ZIP** (ist das Repository privat, vorher anmelden). Entpacken nach `C:\Fotowand`. Nicht in einen Ordner, den OneDrive oder ein anderes Programm synchronisiert (auch nicht „Desktop“ oder „Dokumente“, wenn OneDrive dort sichert).
 3. **Einrichten.** Im Explorer den Ordner `C:\Fotowand` öffnen, in die Adresszeile `powershell` tippen, Eingabetaste, dann:
    ```
    uv sync
