@@ -9,6 +9,7 @@ import threading
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
+from urllib.parse import quote
 
 from PIL import Image
 
@@ -50,11 +51,11 @@ def _check_overlay(overlay: dict) -> dict:
     linked = values.pop("verbunden", None)
     if logo is not None and logo != "" and not _UPLOADED.fullmatch(str(logo)):
         raise ConfigError("Ungültiger Logo-Eintrag.")
-    if linked is not None and linked is not True:
+    if linked is not None and not isinstance(linked, bool):
         raise ConfigError("Ungültiger Eintrag für die Verbindung.")
     checked = _check_values(values)
     checked = checked if logo is None else {**checked, "logo": logo}
-    return checked if linked is None else {**checked, "verbunden": True}
+    return {**checked, "verbunden": True} if linked else checked
 
 
 class DisplaySettings:
@@ -125,6 +126,15 @@ class DisplaySettings:
         """Ein verbundenes Display nimmt alle Einstellungen von Display 1. Aufrufer halten die Sperre."""
         main = ort_id(STANDARD_ORT)
         return main if place != main and self._places.get(place, {}).get("verbunden") is True else place
+
+    def logo_url(self, config, config_dir: Path, place: str) -> str:
+        """Adresse des Logos mit Version: ändert sich bei neuem Bild und beim Verbinden oder Lösen."""
+        place = ort_id(place)
+        path = self.logo(config, config_dir, place)
+        if not path:
+            return ""
+        version = f"{path.stat().st_mtime_ns}{'v' if self.is_linked(place) else ''}"
+        return f"/logo/{quote(place, safe='')}?v={version}"
 
     def is_linked(self, place: str) -> bool:
         place = ort_id(place)
@@ -254,6 +264,7 @@ class DisplaySettings:
         name = f"logos/{hashlib.sha256(buffer.getvalue()).hexdigest()[:16]}.png"
         with self._lock:
             self._refresh()
+            self._refuse_if_linked(place)  # inzwischen verbunden? Dann nicht mehr speichern
             target = self.data / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(buffer.getvalue())

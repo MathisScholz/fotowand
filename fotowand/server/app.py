@@ -161,6 +161,9 @@ class Wall:
             hints.append(f"Wenig Speicherplatz auf dem Laptop: noch {free / 1e9:.0f} GB.")
         return hints
 
+    def logo_url(self, place: str) -> str:
+        return self.display.logo_url(self.config, self.config_path.parent, place)
+
     def logo(self, place: str) -> Path | None:
         return self.display.logo(self.config, self.config_path.parent, place)
 
@@ -238,8 +241,7 @@ class Wall:
         inside = {entry.id for entry in window}
         wished = [self.library.get(id) for id in list(self.wishes) if id not in inside]
         wished = [entry for entry in wished if entry and entry.status == "frei"]
-        logo = self.logo(place)
-        settings["logo"] = f"/logo/{quote(place, safe='')}?v={logo.stat().st_mtime_ns}" if logo else ""
+        settings["logo"] = self.logo_url(place)
         return {
             "typ": "stand",
             "fotos": [self._photo(entry, settings["rueckblick"]) for entry in [*wished, *window]],
@@ -275,9 +277,14 @@ class Wall:
         for place in dict.fromkeys(["1", "2", *self.config.orte]):
             name = self.config.ort(place).logo
             hint = f"Logo nicht gefunden oder kein Bild: {name}"
+            if self.display.is_linked(place):
+                continue  # zeigt das Logo von Display 1
             if name and not self.display.has_uploaded_logo_entry(place) and not self.logo(place) and hint not in hints:
                 hints.append(hint)
-        changed = [ort_name(place) for place in self.display.active_places()]
+        linked = [ort_name(place) for place in self.display.active_places() if self.display.is_linked(place)]
+        changed = [ort_name(place) for place in self.display.active_places() if not self.display.is_linked(place)]
+        if linked and not self.display.error:
+            hints.append(f"Mit Display 1 verbunden (gleiche Einstellungen und gleiches Logo): {', '.join(linked)}.")
         if self.display.error:
             hints.append(self.display.error)
         elif changed:

@@ -72,14 +72,16 @@ export function createDisplayPanel({ root, onLogin }) {
     find("[data-verbinden]").hidden = place === "1";
     find("[data-verbunden]").checked = linked;
     find("[data-verbunden-hinweis]").hidden = !linked;
-    for (const control of root.querySelectorAll(".felder input, .felder select, [data-datei], [data-logo-weg], [data-vorlagen] button, [data-speichern] button")) {
-      control.disabled = linked;
-    }
     const logo = find("[data-logo]");
     logo.hidden = !info.logo;
     find("[data-kein-logo]").hidden = !!info.logo;
     if (info.logo) logo.src = info.logo;
     find("[data-vorlagen]").replaceChildren(...info.vorlagen.map(presetRow));
+    // erst jetzt sperren, damit auch die neu angelegten Knöpfe der Voreinstellungen erfasst sind;
+    // "Zurücksetzen" würde sonst die Verbindung und die eigenen Werte löschen
+    for (const control of root.querySelectorAll(".felder input, .felder select, [data-datei], [data-logo-weg], [data-vorlagen] button, [data-speichern] button, [data-zuruecksetzen]")) {
+      control.disabled = linked;
+    }
     if (info.fehler) message(info.fehler);
   }
 
@@ -119,6 +121,7 @@ export function createDisplayPanel({ root, onLogin }) {
   find("[data-verbunden]").addEventListener("change", async (event) => {
     message();
     const wanted = event.target.checked;
+    await sending; // eine eben geänderte Einstellung kommt zuerst an
     if (!(await post("/api/anzeige/verbinden", { ort: place, verbunden: wanted }))) event.target.checked = !wanted;
     await load();
   });

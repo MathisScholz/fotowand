@@ -1,7 +1,6 @@
 """Adressen für den Reiter "Anzeige" der Regie."""
 
 from dataclasses import asdict
-from urllib.parse import quote
 
 import anyio
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -44,7 +43,6 @@ def add_display_routes(app: FastAPI, wall, require_operator) -> None:
     async def current(ort: str = STANDARD_ORT):
         ort = ort_id(ort)
         settings = asdict(wall.anzeige(ort))
-        logo = wall.logo(ort)
         places = {
             "1", "2", *wall.config.orte, *wall.display.active_places(),
             *(client.place for client in wall.hub.displays()),
@@ -54,7 +52,7 @@ def add_display_routes(app: FastAPI, wall, require_operator) -> None:
             "namen": {place: ort_name(place) for place in places},
             "ort": ort,
             "werte": {key: settings[key] for key in KEYS},
-            "logo": f"/logo/{quote(ort, safe='')}?v={logo.stat().st_mtime_ns}" if logo else "",
+            "logo": wall.logo_url(ort),
             "aktiv": ort in wall.display.active_places(),
             "verbunden": wall.display.is_linked(ort),
             "vorlagen": wall.display.preset_names(),
