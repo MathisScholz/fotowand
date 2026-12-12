@@ -1,7 +1,6 @@
 """Adressen für den Reiter "Anzeige" der Regie."""
 
 from dataclasses import asdict
-from urllib.parse import quote
 
 import anyio
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -14,6 +13,11 @@ from fotowand.server.display_settings import KEYS, MAX_LOGO_BYTES
 class PlaceValues(BaseModel):
     ort: str
     werte: dict | None = None
+
+
+class Link(BaseModel):
+    ort: str
+    verbunden: bool
 
 
 class Preset(BaseModel):
@@ -39,7 +43,6 @@ def add_display_routes(app: FastAPI, wall, require_operator) -> None:
     async def current(ort: str = STANDARD_ORT):
         ort = ort_id(ort)
         settings = asdict(wall.anzeige(ort))
-        logo = wall.logo(ort)
         places = {
             "1", "2", *wall.config.orte, *wall.display.active_places(),
             *(client.place for client in wall.hub.displays()),
@@ -49,8 +52,9 @@ def add_display_routes(app: FastAPI, wall, require_operator) -> None:
             "namen": {place: ort_name(place) for place in places},
             "ort": ort,
             "werte": {key: settings[key] for key in KEYS},
-            "logo": f"/logo/{quote(ort, safe='')}?v={logo.stat().st_mtime_ns}" if logo else "",
+            "logo": wall.logo_url(ort),
             "aktiv": ort in wall.display.active_places(),
+            "verbunden": wall.display.is_linked(ort),
             "vorlagen": wall.display.preset_names(),
             "fehler": wall.display.error,
         }
@@ -60,6 +64,10 @@ def add_display_routes(app: FastAPI, wall, require_operator) -> None:
         if body.werte is None:
             return apply(lambda: wall.display.reset_place(body.ort))
         return apply(lambda: wall.display.set_place(body.ort, body.werte))
+
+    @app.post("/api/anzeige/verbinden", dependencies=guard)
+    async def link(body: Link):
+        return apply(lambda: wall.display.set_linked(body.ort, body.verbunden))
 
     @app.post("/api/anzeige/vorlage", dependencies=guard)
     async def preset(body: Preset):
