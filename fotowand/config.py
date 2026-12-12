@@ -60,6 +60,7 @@ class AnzeigeConfig:
     logo: str = ""
     max_gross: int = 12
     rotation: int = 200
+    rueckblick: bool = False
 
 
 @dataclass(frozen=True)

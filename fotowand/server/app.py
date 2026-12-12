@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 import secrets
@@ -35,6 +36,7 @@ KEPT_WISHES = 5
 COUNT_EVERY_S = 3.0  # Aussortierte zählen: bei tausenden nicht bei jedem Durchlauf
 QUIET_AGE = 3600.0  # so alt meldet der Stand nachträglich gezeigte Fotos
 HEARTBEAT = 5.0
+REVIEW_STEP_S = 6.0  # im Rückblick rückt das Fenster alle so viele Sekunden um ein Foto weiter
 SEND_TIMEOUT = 10.0
 FILTER_SILENCE_S = 15.0
 CARD_SILENCE_S = 15.0
@@ -186,16 +188,30 @@ class Wall:
             return None
         return {**{k: self.wish[k] for k in ("id", "w", "h", "nr")}, "alter": round(age, 1)}
 
-    def _photo(self, entry) -> dict:
+    def _photo(self, entry, review: bool = False) -> dict:
         age = max(0.0, time.time() - entry.released)
-        if entry.quiet:
+        if entry.quiet or review:
             age = max(age, QUIET_AGE)
         return {"id": entry.id, "w": entry.w, "h": entry.h, "alter": round(age, 1)}
 
+    def _review(self, place: str, size: int) -> tuple[list, list]:
+        """Rückblick: alle freigegebenen Fotos aller Tage in fester Zufallsreihenfolge, davon ein wanderndes Fenster."""
+        pool = sorted(
+            self.library.entries("frei"),
+            key=lambda entry: hashlib.sha1(f"{place}/{entry.id}".encode()).digest(),
+        )
+        if not pool:
+            return pool, pool
+        start = int(time.time() / REVIEW_STEP_S) % len(pool)
+        return pool, [pool[(start + i) % len(pool)] for i in range(min(size, len(pool)))]
+
     def display_state(self, place: str) -> dict:
         settings = asdict(self.anzeige(place))
-        visible = self.library.visible()
-        window = visible[-settings["rotation"]:]
+        if settings["rueckblick"]:
+            visible, window = self._review(place, settings["rotation"])
+        else:
+            visible = self.library.visible()
+            window = visible[-settings["rotation"]:]
         # Ausdrücklich gewünschte Fotos bleiben verfügbar, auch wenn sie nicht mehr rotieren
         inside = {entry.id for entry in window}
         wished = [self.library.get(id) for id in list(self.wishes) if id not in inside]
@@ -204,7 +220,7 @@ class Wall:
         settings["logo"] = f"/logo/{quote(place, safe='')}?v={logo.stat().st_mtime_ns}" if logo else ""
         return {
             "typ": "stand",
-            "fotos": [self._photo(entry) for entry in [*wished, *window]],
+            "fotos": [self._photo(entry, settings["rueckblick"]) for entry in [*wished, *window]],
             "gesamt": len(visible),
             "pause": self.library.paused,
             "nur_logo": self.library.logo_only,

@@ -5,6 +5,7 @@ import { createLayout as rowsLayout } from "./layouts/rows.js";
 import { createLayout as slideshowLayout } from "./layouts/slideshow.js";
 import { createLayout as singleLayout } from "./layouts/single.js";
 import { Loader } from "./loader.js";
+import { createLeaving } from "./leaving.js";
 import { createNextTracker } from "./next.js";
 import { Queue } from "./queue.js";
 import { startSimulator } from "./sim.js";
@@ -35,6 +36,7 @@ let layoutName = "";
 let reported = -1;
 let connection = null;
 const nextTracker = createNextTracker();
+const leaving = createLeaving();
 let promoteWhenLoaded = "";
 
 function fit() {
@@ -135,7 +137,8 @@ function onState(state) {
   const held = nextTracker.kept().reverse();
   const chosen = held.flatMap((id) => state.fotos.filter((p) => p.id === id));
   wanted = new Map([...chosen, ...state.fotos].map((p) => [p.id, p]));
-  for (const photo of queue.all()) if (!wanted.has(photo.id)) forget(photo.id);
+  // Im Rückblick bleiben herausgerutschte Fotos noch einige Minuten, damit nichts mitten im Bild verschwindet
+  for (const id of leaving.expired(queue.all().map((p) => p.id), wanted, state.einstellungen.rueckblick)) forget(id);
   if (wish) {
     if (queue.has(wish.id)) queue.promote(wish.id);
     else promoteWhenLoaded = wish.id;

@@ -17,7 +17,7 @@ from fotowand.config import AnzeigeConfig, ConfigError, check_section, ort_id
 FILE = "anzeige-einstellungen.json"
 KEYS = (
     "layout", "standzeit", "hero_zeit", "zoomen", "hinweis", "titelzeile",
-    "titel", "untertitel", "akzent", "hintergrund", "max_gross", "rotation",
+    "titel", "untertitel", "akzent", "hintergrund", "max_gross", "rotation", "rueckblick",
 )
 MAX_PRESETS = 20
 MAX_PLACES = 20
