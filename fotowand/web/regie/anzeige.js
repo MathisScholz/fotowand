@@ -67,6 +67,14 @@ export function createDisplayPanel({ root, onLogin }) {
       if (field.type === "checkbox") field.checked = value;
       else field.value = value;
     }
+    // Ein verbundenes Display folgt Display 1: Hier lässt sich dann nichts ändern
+    const linked = !!info.verbunden;
+    find("[data-verbinden]").hidden = place === "1";
+    find("[data-verbunden]").checked = linked;
+    find("[data-verbunden-hinweis]").hidden = !linked;
+    for (const control of root.querySelectorAll(".felder input, .felder select, [data-datei], [data-logo-weg], [data-vorlagen] button, [data-speichern] button")) {
+      control.disabled = linked;
+    }
     const logo = find("[data-logo]");
     logo.hidden = !info.logo;
     find("[data-kein-logo]").hidden = !!info.logo;
@@ -107,6 +115,12 @@ export function createDisplayPanel({ root, onLogin }) {
     place = places.value;
     message();
     load();
+  });
+  find("[data-verbunden]").addEventListener("change", async (event) => {
+    message();
+    const wanted = event.target.checked;
+    if (!(await post("/api/anzeige/verbinden", { ort: place, verbunden: wanted }))) event.target.checked = !wanted;
+    await load();
   });
   find("[data-datei]").addEventListener("change", async (event) => {
     const file = event.target.files[0];

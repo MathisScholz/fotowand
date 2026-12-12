@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from fotowand.config import AnzeigeConfig, ConfigError, check_section, ort_id
+from fotowand.config import STANDARD_ORT, AnzeigeConfig, ConfigError, check_section, ort_id, ort_name
 
 FILE = "anzeige-einstellungen.json"
 KEYS = (
@@ -47,10 +47,14 @@ def _check_values(values) -> dict:
 def _check_overlay(overlay: dict) -> dict:
     values = dict(overlay)
     logo = values.pop("logo", None)
+    linked = values.pop("verbunden", None)
     if logo is not None and logo != "" and not _UPLOADED.fullmatch(str(logo)):
         raise ConfigError("Ungültiger Logo-Eintrag.")
+    if linked is not None and linked is not True:
+        raise ConfigError("Ungültiger Eintrag für die Verbindung.")
     checked = _check_values(values)
-    return checked if logo is None else {**checked, "logo": logo}
+    checked = checked if logo is None else {**checked, "logo": logo}
+    return checked if linked is None else {**checked, "verbunden": True}
 
 
 class DisplaySettings:
@@ -117,18 +121,37 @@ class DisplaySettings:
 
     # --- Abfragen ---
 
-    def effective(self, config, place: str) -> AnzeigeConfig:
+    def _leader(self, place: str) -> str:
+        """Ein verbundenes Display nimmt alle Einstellungen von Display 1. Aufrufer halten die Sperre."""
+        main = ort_id(STANDARD_ORT)
+        return main if place != main and self._places.get(place, {}).get("verbunden") is True else place
+
+    def is_linked(self, place: str) -> bool:
         place = ort_id(place)
-        base = config.ort(place)
         with self._lock:
             self._refresh()
-            values = {k: v for k, v in self._places.get(place, {}).items() if k != "logo"}
+            return self._leader(place) != place
+
+    def _refuse_if_linked(self, place: str) -> None:
+        if self._leader(place) != place:
+            raise ConfigError(
+                f"{ort_name(place)} ist mit Display 1 verbunden: bitte dort ändern oder die Verbindung lösen."
+            )
+
+    def effective(self, config, place: str) -> AnzeigeConfig:
+        place = ort_id(place)
+        with self._lock:
+            self._refresh()
+            place = self._leader(place)
+            values = {k: v for k, v in self._places.get(place, {}).items() if k not in ("logo", "verbunden")}
+        base = config.ort(place)
         return check_section(AnzeigeConfig, values, "anzeige", base)
 
     def logo(self, config, config_dir: Path, place: str) -> Path | None:
         place = ort_id(place)
         with self._lock:
             self._refresh()
+            place = self._leader(place)
             uploaded = self._places.get(place, {}).get("logo")
         if uploaded is not None:
             path = self.data / uploaded if uploaded else None
@@ -160,7 +183,21 @@ class DisplaySettings:
         checked = _check_values(values)
         with self._lock:
             self._refresh()
+            self._refuse_if_linked(place)
             self._change(place, {**self._places.get(place, {}), **checked})
+
+    def set_linked(self, place: str, linked: bool) -> None:
+        place = ort_id(_check_name(place, "Ort"))
+        if linked and place == ort_id(STANDARD_ORT):
+            raise ConfigError("Display 1 gibt die Einstellungen vor und kann nicht mit sich selbst verbunden werden.")
+        with self._lock:
+            self._refresh()
+            overlay = dict(self._places.get(place, {}))
+            if linked:
+                overlay["verbunden"] = True
+            else:
+                overlay.pop("verbunden", None)
+            self._change(place, overlay or None)
 
     def reset_place(self, place: str) -> None:
         place = ort_id(_check_name(place, "Ort"))
@@ -195,6 +232,9 @@ class DisplaySettings:
         place = ort_id(_check_name(place, "Ort"))
         if len(content) > MAX_LOGO_BYTES:
             raise ConfigError("Das Logo ist größer als 5 MB.")
+        with self._lock:
+            self._refresh()
+            self._refuse_if_linked(place)
         try:
             with Image.open(io.BytesIO(content), formats=("PNG", "JPEG", "WEBP")) as image:
                 if image.width * image.height > MAX_LOGO_PIXELS:
@@ -223,4 +263,5 @@ class DisplaySettings:
         place = ort_id(_check_name(place, "Ort"))
         with self._lock:
             self._refresh()
+            self._refuse_if_linked(place)
             self._change(place, {**self._places.get(place, {}), "logo": ""})

@@ -16,6 +16,11 @@ class PlaceValues(BaseModel):
     werte: dict | None = None
 
 
+class Link(BaseModel):
+    ort: str
+    verbunden: bool
+
+
 class Preset(BaseModel):
     aktion: str
     name: str
@@ -51,6 +56,7 @@ def add_display_routes(app: FastAPI, wall, require_operator) -> None:
             "werte": {key: settings[key] for key in KEYS},
             "logo": f"/logo/{quote(ort, safe='')}?v={logo.stat().st_mtime_ns}" if logo else "",
             "aktiv": ort in wall.display.active_places(),
+            "verbunden": wall.display.is_linked(ort),
             "vorlagen": wall.display.preset_names(),
             "fehler": wall.display.error,
         }
@@ -60,6 +66,10 @@ def add_display_routes(app: FastAPI, wall, require_operator) -> None:
         if body.werte is None:
             return apply(lambda: wall.display.reset_place(body.ort))
         return apply(lambda: wall.display.set_place(body.ort, body.werte))
+
+    @app.post("/api/anzeige/verbinden", dependencies=guard)
+    async def link(body: Link):
+        return apply(lambda: wall.display.set_linked(body.ort, body.verbunden))
 
     @app.post("/api/anzeige/vorlage", dependencies=guard)
     async def preset(body: Preset):
