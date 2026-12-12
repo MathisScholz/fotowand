@@ -114,3 +114,75 @@ def test_regie_offers_the_switch():
 
     assert "rueckblick" in KEYS
     assert 'name="rueckblick"' in (WEB / "regie" / "index.html").read_text(encoding="utf-8")
+
+
+# --- Befunde der Prüfung ---
+
+def state(client, place="1"):
+    return display_state(client, place)
+
+
+def test_a_new_photo_does_not_make_the_window_jump(setup, monkeypatch):
+    from test_library import put
+
+    client, root = setup
+    login(client)
+    fill_wall(client, root, 60)
+    review(client)
+    at(monkeypatch, 6_000_000.0)
+    before = ids(client)
+    put(root / "data", "zzz.jpg", seed=99, size=(120, 80))
+    with client.websocket_connect("/ws/display") as display:
+        from test_app import until
+
+        until(display, lambda s: s["gesamt"] == 61, tries=400)
+    after = ids(client)
+    assert len(set(before) & set(after)) >= 19
+
+
+def test_a_removed_photo_leaves_the_window_without_a_jump(setup, monkeypatch):
+    client, root = setup
+    login(client)
+    fill_wall(client, root, 60)
+    review(client)
+    at(monkeypatch, 7_000_000.0)
+    before = ids(client)
+    assert act(client, "entfernen", id=before[3]).json()["ok"]
+    after = ids(client)
+    assert before[3] not in after and len(set(before) & set(after)) >= 19
+
+
+def test_photos_that_left_the_window_are_reported_as_trailing(setup, monkeypatch):
+    client, root = setup
+    login(client)
+    fill_wall(client, root, 60)
+    review(client)
+    at(monkeypatch, 8_000_000.0)
+    first = state(client)
+    assert len(first["nachlauf"]) == 40 and not set(first["nachlauf"]) & {p["id"] for p in first["fotos"]}
+    at(monkeypatch, 8_000_000.0 + 5 * STEP)
+    later = state(client)
+    # das zuletzt herausgerutschte Foto steht hinten
+    assert later["nachlauf"] == first["nachlauf"][5:] + [p["id"] for p in first["fotos"][:5]]
+    assert not set(later["nachlauf"]) & {p["id"] for p in later["fotos"]}
+
+
+def test_a_removed_photo_is_not_trailing(setup, monkeypatch):
+    client, root = setup
+    login(client)
+    fill_wall(client, root, 60)
+    review(client)
+    at(monkeypatch, 9_000_000.0)
+    first = ids(client)
+    at(monkeypatch, 9_000_000.0 + 5 * STEP)
+    assert first[1] in state(client)["nachlauf"]
+    assert act(client, "entfernen", id=first[1]).json()["ok"]
+    now = state(client)
+    assert first[1] not in now["nachlauf"] and first[1] not in [p["id"] for p in now["fotos"]]
+
+
+def test_trailing_is_empty_without_the_review(setup):
+    client, root = setup
+    login(client)
+    fill_wall(client, root, 30)
+    assert state(client)["nachlauf"] == []
