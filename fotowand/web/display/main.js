@@ -135,7 +135,10 @@ function onState(state) {
   const held = nextTracker.kept().reverse();
   const chosen = held.flatMap((id) => state.fotos.filter((p) => p.id === id));
   wanted = new Map([...chosen, ...state.fotos].map((p) => [p.id, p]));
-  for (const photo of queue.all()) if (!wanted.has(photo.id)) forget(photo.id);
+  // Im Rückblick meldet der Server die gerade herausgerutschten Fotos: Sie bleiben noch im Umlauf, damit nichts
+  // mitten im Bild verschwindet. Entfernte Fotos stehen nirgends mehr und verschwinden sofort.
+  const trailing = new Set(state.nachlauf ?? []);
+  for (const photo of queue.all()) if (!wanted.has(photo.id) && !trailing.has(photo.id)) forget(photo.id);
   if (wish) {
     if (queue.has(wish.id)) queue.promote(wish.id);
     else promoteWhenLoaded = wish.id;

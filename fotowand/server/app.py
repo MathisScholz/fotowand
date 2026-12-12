@@ -1,9 +1,12 @@
 import asyncio
+import bisect
+import hashlib
 import json
 import logging
 import secrets
 import shutil
 import sys
+import threading
 import time
 from collections import deque
 from contextlib import asynccontextmanager, suppress
@@ -35,6 +38,8 @@ KEPT_WISHES = 5
 COUNT_EVERY_S = 3.0  # Aussortierte zählen: bei tausenden nicht bei jedem Durchlauf
 QUIET_AGE = 3600.0  # so alt meldet der Stand nachträglich gezeigte Fotos
 HEARTBEAT = 5.0
+REVIEW_STEP_S = 6.0  # im Rückblick rückt das Fenster alle so viele Sekunden um ein Foto weiter
+REVIEW_TRAIL = 100  # so viele herausgerutschte Fotos bleiben auf der Anzeige noch im Umlauf (rund 10 Minuten)
 SEND_TIMEOUT = 10.0
 FILTER_SILENCE_S = 15.0
 CARD_SILENCE_S = 15.0
@@ -76,6 +81,8 @@ class Wall:
         self.rejected = self.data / "aussortiert"
         self.rejected_count = 0
         self.counted_at = 0.0
+        self.reviews: dict[str, dict] = {}  # Rückblick je Display: Startpunkt in der Zufallsreihenfolge
+        self.review_lock = threading.Lock()
         self.wishes: deque[str] = deque(maxlen=KEPT_WISHES)
         self.pin = pin or self.config.server.pin or f"{secrets.randbelow(1_000_000):06d}"
         self.started = time.monotonic()
@@ -186,16 +193,47 @@ class Wall:
             return None
         return {**{k: self.wish[k] for k in ("id", "w", "h", "nr")}, "alter": round(age, 1)}
 
-    def _photo(self, entry) -> dict:
+    def _photo(self, entry, review: bool = False) -> dict:
         age = max(0.0, time.time() - entry.released)
-        if entry.quiet:
+        if entry.quiet or review:
             age = max(age, QUIET_AGE)
         return {"id": entry.id, "w": entry.w, "h": entry.h, "alter": round(age, 1)}
 
+    def _review(self, place: str, size: int) -> tuple[list, list, list]:
+        """Rückblick: alle freigegebenen Fotos aller Tage in fester Zufallsreihenfolge, davon ein wanderndes Fenster.
+
+        Der Startpunkt hängt an einem Foto der Reihenfolge, nicht an einer Zahl: Kommt ein Foto dazu oder fällt eines
+        weg, rückt das Fenster höchstens um ein Foto, statt an eine ganz andere Stelle zu springen.
+        """
+        pool = sorted(
+            ((hashlib.sha1(f"{place}/{entry.id}".encode()).digest(), entry) for entry in self.library.entries("frei")),
+            key=lambda item: item[0],
+        )
+        if not pool:
+            return [], [], []
+        keys = [key for key, _ in pool]
+        now = time.time()
+        with self.review_lock:
+            state = self.reviews.setdefault(place, {"key": b"", "time": now, "carry": 0.0})
+            steps = state["carry"] + max(0.0, now - state["time"]) / REVIEW_STEP_S
+            advance = int(steps)
+            position = (bisect.bisect_left(keys, state["key"]) + advance) % len(pool)
+            state.update(key=keys[position], time=now, carry=steps - advance)
+        entries = [entry for _, entry in pool]
+        shown = min(size, len(entries))
+        window = [entries[(position + i) % len(entries)] for i in range(shown)]
+        trail = min(REVIEW_TRAIL, len(entries) - shown)
+        # Reihenfolge: das zuletzt herausgerutschte Foto steht hinten
+        gone = [entries[(position - trail + i) % len(entries)] for i in range(trail)]
+        return entries, window, gone
+
     def display_state(self, place: str) -> dict:
         settings = asdict(self.anzeige(place))
-        visible = self.library.visible()
-        window = visible[-settings["rotation"]:]
+        if settings["rueckblick"]:
+            visible, window, trailing = self._review(place, settings["rotation"])
+        else:
+            visible = self.library.visible()
+            window, trailing = visible[-settings["rotation"]:], []
         # Ausdrücklich gewünschte Fotos bleiben verfügbar, auch wenn sie nicht mehr rotieren
         inside = {entry.id for entry in window}
         wished = [self.library.get(id) for id in list(self.wishes) if id not in inside]
@@ -204,8 +242,10 @@ class Wall:
         settings["logo"] = f"/logo/{quote(place, safe='')}?v={logo.stat().st_mtime_ns}" if logo else ""
         return {
             "typ": "stand",
-            "fotos": [self._photo(entry) for entry in [*wished, *window]],
+            "fotos": [self._photo(entry, settings["rueckblick"]) for entry in [*wished, *window]],
             "gesamt": len(visible),
+            # Fotos, die im Rückblick gerade aus dem Fenster gerutscht sind: noch nicht von der Anzeige vergessen
+            "nachlauf": [entry.id for entry in trailing],
             "pause": self.library.paused,
             "nur_logo": self.library.logo_only,
             "einstellungen": settings,
