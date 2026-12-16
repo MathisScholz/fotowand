@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
@@ -85,3 +86,57 @@ def open_status_page(url: str, profile: Path) -> bool:
     except OSError:
         return False
     return True
+
+
+def eject_drive(card: Path) -> bool:
+    """Speicherkarte abmelden wie "Auswerfen" im Explorer. Schreibt nichts auf die Karte.
+
+    Sperren, Abhängen, Entnahme erlauben, Auswerfen (Microsoft KB165721). False, wenn es nicht geht,
+    etwa weil ein anderes Programm die Karte offen hat oder der Kartenleser kein Auswerfen kennt.
+    """
+    if not WINDOWS:
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    drive = str(card)[:2]
+    if len(drive) != 2 or drive[1] != ":":
+        return False
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel.DeviceIoControl.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID,
+    ]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    generic_read, generic_write = 0x80000000, 0x40000000
+    share = 0x1 | 0x2  # FILE_SHARE_READ | FILE_SHARE_WRITE
+    open_existing = 3
+    lock, dismount = 0x00090018, 0x00090020  # FSCTL_LOCK_VOLUME, FSCTL_DISMOUNT_VOLUME
+    removal, eject = 0x002D4804, 0x002D4808  # IOCTL_STORAGE_MEDIA_REMOVAL, IOCTL_STORAGE_EJECT_MEDIA
+    handle = kernel.CreateFileW(f"\\\\.\\{drive}", generic_read | generic_write, share, None, open_existing, 0, None)
+    if handle in (None, wintypes.HANDLE(-1).value):
+        return False
+    returned = wintypes.DWORD()
+
+    def control(code, buffer=None, size=0) -> bool:
+        return bool(kernel.DeviceIoControl(handle, code, buffer, size, None, 0, ctypes.byref(returned), None))
+
+    try:
+        for _ in range(10):  # der Virenscanner hält die Karte manchmal noch kurz
+            if control(lock):
+                break
+            time.sleep(0.3)
+        else:
+            return False
+        if not control(dismount):
+            return False
+        allow = ctypes.c_ubyte(0)  # PREVENT_MEDIA_REMOVAL.PreventMediaRemoval = FALSE
+        control(removal, ctypes.byref(allow), 1)
+        return control(eject)
+    finally:
+        kernel.CloseHandle(handle)

@@ -27,6 +27,7 @@ from fotowand.filter.photo import scan_photos
 from fotowand.server.dashboard import add_dashboard
 from fotowand.server.display_routes import add_display_routes
 from fotowand.server.display_settings import DisplaySettings
+from fotowand.server.einlieferung import Deliveries, add_delivery_routes
 from fotowand.server import hub
 from fotowand.server.hub import Client, Hub
 from fotowand.server.library import KINDS, Library
@@ -76,6 +77,7 @@ class Wall:
         # Vorschaubilder entstehen bei Bedarf neu; so sammelt sich nichts an
         shutil.rmtree(self.data / "cache" / "aussortiert", ignore_errors=True)
         self.display = DisplaySettings(self.data)
+        self.deliveries = Deliveries(self.data)
         self.recheck: dict | None = None  # Stand von "Aussortierte neu prüfen"
         self.wish: dict | None = None  # "Als Nächstes" aus der Regie
         self.rejected = self.data / "aussortiert"
@@ -268,6 +270,7 @@ class Wall:
             )
         _, tuned, tuning_error = tuning.effective(self.config.filter, self.data)
         hints += self.card_hints()
+        hints += self.deliveries.hints()
         hints += [text for text in (self.config_error, tuning_error, *self.library.warnings) if text]
         if tuned:
             hints.append(
@@ -409,7 +412,10 @@ def create_app(
         wall.failures.pop(host, None)
         token = secrets.token_urlsafe(32)
         wall.sessions.add(token)
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=7 * 24 * 3600)
+        response.set_cookie(
+            COOKIE, token, httponly=True, samesite="strict", max_age=7 * 24 * 3600,
+            secure=request.url.scheme == "https",
+        )
         return {"ok": True}
 
     @app.post("/api/aktion")
@@ -448,6 +454,7 @@ def create_app(
 
     add_dashboard(app, wall, require_operator)
     add_display_routes(app, wall, require_operator)
+    add_delivery_routes(app, wall)
 
     async def serve(socket: WebSocket, client: Client, state):
         wall.hub.clients.add(client)

@@ -43,6 +43,7 @@ class ServerConfig:
     pin: str = ""
     daten: str = "data"
     modus: str = "automatisch"
+    verschluesselt: bool = False  # nur noch https; braucht "fotowand zertifikat"
 
 
 @dataclass(frozen=True)
@@ -72,12 +73,23 @@ class KarteConfig:
 
 
 @dataclass(frozen=True)
+class StationConfig:
+    schluessel: str = ""  # gemeinsames Geheimnis von Einlese-Station und Server; leer = keine Einlieferung
+    server: str = ""  # nur an der Station: Adresse der Fotowand, z. B. "http://192.168.1.10:8000"
+    auswerfen: bool = True  # nur an der Station: Karte nach dem Kopieren abmelden (Windows)
+
+
+MIN_SCHLUESSEL = 16
+
+
+@dataclass(frozen=True)
 class AppConfig:
     filter: FilterConfig
     server: ServerConfig
     anzeige: AnzeigeConfig
     orte: dict[str, AnzeigeConfig]
     karte: KarteConfig = KarteConfig()
+    station: StationConfig = StationConfig()
 
     def ort(self, name: str) -> AnzeigeConfig:
         return self.orte.get(ort_id(name), self.anzeige)
@@ -99,7 +111,7 @@ def ort_name(id: str) -> str:
 
 VARIANTEN = ("ganz", "ausschnitt")
 MODI = ("automatisch", "halbautomatisch")
-ABSCHNITTE = ("filter", "server", "anzeige", "orte", "karte")
+ABSCHNITTE = ("filter", "server", "anzeige", "orte", "karte", "station")
 AUSWAHL = {"variante": VARIANTEN, "modus": MODI, "layout": ("hero", "einzel", "reihen", "polaroid", "diashow")}
 FARBEN = ("akzent", "hintergrund")
 
@@ -186,6 +198,11 @@ def load_config(path: Path) -> AppConfig:
     karte = check_section(KarteConfig, data.get("karte", {}), "karte")
     if karte.ab and not _is_date(karte.ab):
         raise ConfigError(f'[karte] ab muss ein Datum wie "2026-12-05" sein, ist aber: {karte.ab!r}')
+    station = check_section(StationConfig, data.get("station", {}), "station")
+    if station.schluessel and (len(station.schluessel) < MIN_SCHLUESSEL or not station.schluessel.isprintable()):
+        raise ConfigError(f"[station] schluessel muss mindestens {MIN_SCHLUESSEL} Zeichen lang sein (ohne Zeilenumbruch)")
+    if station.server and not re.fullmatch(r"https?://[^\s/]+(:\d+)?/?", station.server):
+        raise ConfigError(f'[station] server muss eine Adresse wie "http://192.168.1.10:8000" sein, ist aber: {station.server!r}')
     anzeige = check_section(AnzeigeConfig, data.get("anzeige", {}), "anzeige")
     places = data.get("orte", {})
     if not isinstance(places, dict):
@@ -201,11 +218,17 @@ def load_config(path: Path) -> AppConfig:
         anzeige,
         displays,
         karte,
+        station,
     )
 
 
 def data_folder(config_path: Path, config: AppConfig) -> Path:
     return config_path.resolve().parent / config.server.daten
+
+
+def station_folder(config_path: Path) -> Path:
+    """Puffer der Einlese-Station: eigener Ordner, damit nie ein Filter auf demselben Rechner ihn leert."""
+    return config_path.resolve().parent / "data-station"
 
 
 def load_filter_config(path: Path) -> FilterConfig:

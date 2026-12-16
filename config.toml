@@ -51,6 +51,9 @@ gewicht_belichtung = 15.0
 port = 8000
 # PIN für die Regie; leer = bei jedem Start eine neue zufällige PIN
 pin = ""
+# true = alles nur noch verschlüsselt (https). Vorher einmal "uv run --offline fotowand zertifikat"
+# ausführen und das Zertifikat per USB-Stick auf die anderen Geräte bringen (siehe WINDOWS.md)
+verschluesselt = false
 # Ordner für Fotos und Zustand, relativ zu dieser Datei
 daten = "data"
 # Beim allerersten Start: "automatisch" oder "halbautomatisch"
@@ -63,6 +66,16 @@ aktiv = true
 statusseite_oeffnen = true
 # Nur Fotos ab diesem Tag kopieren, z. B. "2026-12-05" (Datum der Kamera); leer = alle Fotos der Karte
 ab = ""
+
+[station]
+# Einlese-Station: ein eigener Rechner liest die Karten und schickt die Fotos über das Netz.
+# Gleicher Schlüssel an Station und Fotowand, mindestens 16 Zeichen; leer = keine Station.
+# Der Schlüssel erlaubt nur das Abliefern von Fotos, nicht die Regie.
+schluessel = ""
+# Nur an der Station: Adresse des Rechners mit der Fotowand, z. B. "https://192.168.1.10:8000"
+server = ""
+# Nur an der Station: Karte nach dem Kopieren auswerfen (Windows)
+auswerfen = true
 
 [anzeige]
 # "hero" (neues Bild groß über Collage), "einzel" (ein Bild mit Bewegung),

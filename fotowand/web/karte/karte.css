@@ -16,3 +16,5 @@ progress::-moz-progress-bar{background:#fff}
 #autoplay{font-size:18px;background:#fff2cc;color:#3a2a00;border-radius:8px;padding:10px 16px;margin:0}
 [hidden]{display:none!important}
 footer{padding:2vh;font-size:min(2.4vw,3vh);color:#ffffffc0}
+footer p{margin:.3em 0}
+#transfer[data-ok=nein]{color:#fff;font-weight:700}

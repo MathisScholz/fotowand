@@ -8,3 +8,5 @@ testfotos/
 data-*/
 # interne Unterlagen, bleiben nur lokal
 docs/
+# eigene Schluessel und Zertifikate, nie einchecken
+zertifikate/

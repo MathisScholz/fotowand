@@ -17,6 +17,7 @@ SPACE_FACTOR = 1.3  # neben dem Original entsteht noch die Fassung für die Lein
 SPACE_RESERVE = 2 * 10**9
 READ_TRIES = 5  # eine frisch eingesteckte Karte ist nicht immer sofort bereit
 COPY_TRIES = 3  # Virenscanner halten neue Dateien manchmal kurz fest
+EJECT_HOLD_S = 20  # so lange bleibt "Fertig" nach dem Auswerfen stehen
 
 
 def list_cards(data_dir: Path, partitions=None, device=None, system: Path | None = None) -> list[Path]:
@@ -86,8 +87,14 @@ def _key(name: str, size: int, mtime: float) -> str:
 class CardImporter:
     """Ein Aufruf von step() erledigt einen kleinen Schritt: Karte annehmen oder eine Datei kopieren."""
 
-    def __init__(self, data_dir: Path, find_cards, report=print, extra_status=None, since: float = 0.0):
+    def __init__(
+        self, data_dir: Path, find_cards, report=print, extra_status=None, since: float = 0.0,
+        eject=None, clock=time.monotonic,
+    ):
         self.since = since  # ältere Fotos bleiben auf der Karte
+        self.eject = eject  # Karte nach getaner Arbeit abmelden; gibt True zurück, wenn es geklappt hat
+        self.clock = clock
+        self.ejected_at: float | None = None  # so bleibt "Fertig" stehen, obwohl die Karte verschwunden ist
         self.data = data_dir
         self.find_cards = find_cards
         self.report = report
@@ -123,9 +130,14 @@ class CardImporter:
             return True
         waiting = [(identity, card) for identity, card in present.items() if identity not in self.finished]
         if waiting:
+            self.ejected_at = None
+            if self.eject is not None:
+                self.extra["ausgeworfen"] = False
             self._begin(*waiting[0])
             return True
-        if not present and not self.pulled and self.status["zustand"] != "warten":
+        holding = self.ejected_at is not None and self.clock() - self.ejected_at < EJECT_HOLD_S
+        if not present and not self.pulled and not holding and self.status["zustand"] != "warten":
+            self.ejected_at = None
             self.status = self._waiting()
         self._write()
         return False
@@ -259,6 +271,8 @@ class CardImporter:
         else:
             state, text = "fertig", "Fertig. Die Karte kann entnommen werden."
         self.finished.add(job["identity"])
+        if self._eject(job["card"]):
+            text += " Sie wurde ausgeworfen." if state == "fehler" else ""
         self._show(state, text, job)
         self.report(f"{text} ({job['new']} neu)")
 
@@ -272,8 +286,24 @@ class CardImporter:
 
     def _done_with(self, identity, state: str, text: str) -> None:
         self.finished.add(identity)
+        self._eject(Path(identity[0]))
         self._show(state, text)
         self.report(text)
+
+    def _eject(self, card: Path) -> bool:
+        """Nie ein Grund zum Abbruch: Klappt es nicht, darf die Karte trotzdem gezogen werden."""
+        if self.eject is None:
+            return False
+        try:
+            done = bool(self.eject(card))
+        except Exception as error:
+            self.report(f"Auswerfen von {card} nicht möglich: {error}")
+            done = False
+        self.ejected_at = self.clock() if done else None
+        self.extra["ausgeworfen"] = done
+        if done:
+            self.report(f"Karte {card} ausgeworfen")
+        return done
 
     # --- Merken, Zählen, Anzeigen ---
 

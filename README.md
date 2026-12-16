@@ -1,12 +1,12 @@
 # Live-Fotowand
 
-Fotos von der Speicherkarte erscheinen nach kurzer Zeit animiert auf einer oder mehreren Leinwänden. Gedacht für Veranstaltungen: Ein Laptop nimmt die Fotos von den Karten entgegen, prüft sie mit einer Gesichts- und Schärfeerkennung und zeigt sie auf Displays im selben Netz. Gesteuert wird per Browser in der „Regie“.
+Fotos von der Speicherkarte erscheinen nach kurzer Zeit animiert auf einer oder mehreren Leinwänden. Gedacht für Veranstaltungen: Ein Laptop nimmt die Fotos entgegen (direkt von der Karte oder von einer eigenen [Einlese-Station](#einlese-station-karten-an-einem-eigenen-rechner)), prüft sie mit einer Gesichts- und Schärfeerkennung und zeigt sie auf Displays im selben Netz. Gesteuert wird per Browser in der „Regie“.
 
-Alles läuft **lokal und ohne Internet**. Das Programm ist nicht für das offene Internet gedacht: Die Anzeige braucht keinen Login, nur die Regie ist per PIN geschützt. Es sollte nur in einem eigenen Netz laufen, das du kontrollierst. Fotos und Berichte bleiben auf dem Laptop; das Repository enthält keine Fotos.
+Alles läuft **lokal und ohne Internet**. Das Programm ist nicht für das offene Internet gedacht: Die Anzeige braucht keinen Login, nur die Regie ist per PIN geschützt. Ohne weitere Einrichtung ist die Verbindung unverschlüsselt (HTTP), auch PIN und Stations-Schlüssel; siehe [Verschlüsselung](#verschlüsselung). Es sollte nur in einem eigenen Netz laufen, das du kontrollierst. Fotos und Berichte bleiben auf euren Rechnern; das Repository enthält keine Fotos.
 
 ## Einmalig einrichten (mit Internet)
 
-**Windows:** ausführliche Anleitung in [WINDOWS.md](WINDOWS.md).
+**Windows:** ausführliche Anleitung in [WINDOWS.md](WINDOWS.md), auch für den Aufbau mit drei Laptops (Regie, Station, Beamer).
 
 1. `uv` installieren: <https://docs.astral.sh/uv/getting-started/installation/>
 2. Im Projektordner: `uv sync`
@@ -37,6 +37,39 @@ Karte einstecken genügt: Die Fotowand erkennt Laufwerke mit Ordner `DCIM`, kopi
 - Wurde sie zu früh gezogen, noch einmal einstecken.
 - Prüfen, was von eurem Leser erkannt wird: `uv run --offline fotowand kartentest` (kopiert nichts).
 - Abschalten: `[karte] aktiv = false` in `config.toml`. Dann wie bisher von Hand nach `data/eingang` kopieren.
+
+## Einlese-Station (Karten an einem eigenen Rechner)
+
+Steht der Kartenleser an einem Rechner, den andere bedienen (z. B. Back Office der Fotografen), läuft dort nur die **Einlese-Station**. Die Fotowand mit Filter und Regie läuft auf einem anderen Rechner, etwa dem Regie-Laptop.
+
+- Die Station kopiert eine eingesteckte Karte zuerst auf ihre eigene Platte, **wirft sie aus** (Windows) und zeigt „Fertig“. Dann schickt sie die Fotos im Hintergrund an die Fotowand. Ist die Fotowand nicht erreichbar, bleiben die Fotos auf der Station und kommen nach.
+- Auf der Station laufen **kein Server und keine Regie**. Ihre Statusseite ist nur am Rechner selbst erreichbar.
+- Die Station kann mit ihrem Schlüssel **nur Fotos abliefern**. Diese laufen wie alle anderen durch den Filter (im Halbautomatik-Modus erst nach Freigabe in der Regie).
+- Das Auswerfen ist noch nicht auf einem echten Windows-Rechner erprobt: vorher mit dem eigenen Kartenleser testen.
+- Übertragene Fotos bleiben als Sicherung in `data-station/uebertragen` auf der Station. Nach der Veranstaltung löschen.
+
+Einrichten:
+
+1. In `config.toml` **an beiden Rechnern** denselben Schlüssel eintragen (mindestens 16 Zeichen, z. B. vier zufällige Wörter):
+   ```toml
+   [station]
+   schluessel = "…"
+   ```
+2. **Rechner mit der Fotowand:** feste IP-Adresse, `[karte] aktiv = false`, Start mit `start.bat` bzw. `start.command` wie gewohnt.
+3. **Station:** zusätzlich `server = "http://<Adresse der Fotowand>:8000"` unter `[station]`, `[karte] ab` setzen, Start mit `start-station.bat` (Mac: `start-station.command`, dort ohne Kartenerkennung, nur Ordner `data-station/eingang`).
+4. Die Statusseite der Station zeigt unten „Fotowand verbunden“. Die Regie meldet, wenn sich eine Station länger als eine Minute nicht meldet.
+
+Den Schlüssel bei Verdacht in beiden `config.toml` ändern. Die Fotowand übernimmt ihn sofort, die Station nach einem Neustart.
+
+## Verschlüsselung
+
+Für Netze, die nicht nur euch gehören. Danach laufen Regie, Anzeigen und Station nur noch über `https://`.
+
+1. Am Rechner mit der Fotowand: `uv run --offline fotowand zertifikat`, dann in `config.toml` unter `[server]` `verschluesselt = true`.
+2. Den Inhalt von `zertifikate/usb-stick` auf einen USB-Stick kopieren und das Zertifikat an jedem Gerät installieren, das Seiten der Fotowand öffnet (Windows: `zertifikat-installieren.bat`).
+3. An der Station `fotowand-ca.crt` in den Ordner `zertifikate` legen und `server = "https://…"` eintragen. Sie vertraut nur diesem Zertifikat.
+
+Auf dem Stick liegen keine geheimen Schlüssel; `*.key` nie weitergeben. Schritt für Schritt: [WINDOWS.md](WINDOWS.md). Die Anzeige-Adresse bleibt auch verschlüsselt ohne Login erreichbar.
 
 ## Anzeigen
 
