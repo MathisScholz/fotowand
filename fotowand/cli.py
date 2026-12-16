@@ -14,9 +14,9 @@ from pathlib import Path
 import numpy as np
 import uvicorn
 
-from fotowand import selftest, windows
+from fotowand import selftest, windows, zertifikat
 from fotowand.cards import CardImporter, card_files, list_cards
-from fotowand.config import VARIANTEN, ConfigError, data_folder, load_config, load_filter_config
+from fotowand.config import VARIANTEN, ConfigError, data_folder, load_config, load_filter_config, station_folder
 from fotowand.filter.faces import FaceAnalyzer
 from fotowand.filter.photo import BrokenPhoto, find_photos, load_photo
 from fotowand.filter.report import thumbnail, write_csv, write_page, write_report
@@ -26,6 +26,7 @@ from fotowand.filter.tuning import SettingsWatcher
 from fotowand.locks import AlreadyRunning, hold
 from fotowand.network import lan_addresses
 from fotowand.server.app import create_app
+from fotowand.station import Uploader, status_app
 from fotowand.supervisor import Supervisor, keep_awake
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -172,16 +173,16 @@ def _filter(args) -> None:
             time.sleep(0.5)
 
 
-def _print_addresses(port: int) -> None:
-    print(f"Display 1 (an diesem Laptop): http://localhost:{port}/display")
+def _print_addresses(port: int, scheme: str = "http") -> None:
+    print(f"Display 1 (an diesem Laptop): {scheme}://localhost:{port}/display")
     found = lan_addresses()
     if not found:
         print("Kein Netzwerk gefunden: Anzeigen und Regie gehen nur an diesem Laptop.")
     for name, address in found:
         print(f"Netzwerk „{name}“:")
-        print(f"  Display 1: http://{address}:{port}/display")
-        print(f"  Display 2: http://{address}:{port}/display?ort=2")
-        print(f"  Regie: http://{address}:{port}/regie")
+        print(f"  Display 1: {scheme}://{address}:{port}/display")
+        print(f"  Display 2: {scheme}://{address}:{port}/display?ort=2")
+        print(f"  Regie: {scheme}://{address}:{port}/regie")
 
 
 def cards_enabled(config) -> bool:
@@ -199,13 +200,14 @@ def _card_finder(config, data: Path):
 def _card(args) -> None:
     config_path = Path(args.config)
     config = load_config(config_path)
-    data = data_folder(config_path, config)
+    data = station_folder(config_path) if args.station else data_folder(config_path, config)
     lock = hold(data, "karte")  # noqa: F841 - bis zum Programmende gehalten
     windows.silence_drive_dialogs()
     since = datetime.strptime(config.karte.ab, "%Y-%m-%d").timestamp() if config.karte.ab else 0.0
+    eject = windows.eject_drive if args.station and config.station.auswerfen and not config.karte.quellen else None
     importer = CardImporter(
         data, _card_finder(config, data), report=lambda text: print(text, flush=True),
-        extra_status={"autoplay": windows.autoplay_enabled()}, since=since,
+        extra_status={"autoplay": windows.autoplay_enabled()}, since=since, eject=eject,
     )
     print("Wartet auf Speicherkarten.", flush=True)
     while True:
@@ -217,6 +219,119 @@ def _card(args) -> None:
             continue
         if not busy:
             time.sleep(1)
+
+
+def _station_config(config_path: Path):
+    config = load_config(config_path)
+    if not config.station.server or not config.station.schluessel:
+        raise UsageError(
+            "Für die Einlese-Station fehlen in config.toml unter [station] die Einträge "
+            'server = "http://<Adresse der Fotowand>:8000" und schluessel = "…" '
+            "(derselbe Schlüssel wie am Rechner mit der Fotowand)."
+        )
+    encrypted = config.station.server.startswith("https://")
+    if zertifikat.root_file(config_path).exists() and not encrypted:
+        raise UsageError(
+            'Hier liegt ein Zertifikat der Fotowand, aber [station] server beginnt nicht mit "https://". '
+            "So gingen Schlüssel und Fotos unverschlüsselt durchs Netz."
+        )
+    if encrypted:
+        zertifikat.client_context(zertifikat.root_file(config_path))  # fehlt es, gleich hier melden
+    return config
+
+
+def _station_context(config_path: Path, config):
+    if not config.station.server.startswith("https://"):
+        return None
+    return zertifikat.client_context(zertifikat.root_file(config_path))
+
+
+def _transfer(args) -> None:
+    config_path = Path(args.config)
+    config = _station_config(config_path)
+    data = station_folder(config_path)
+    lock = hold(data, "uebertragung")  # noqa: F841 - bis zum Programmende gehalten
+    uploader = Uploader(data, config.station.server, config.station.schluessel,
+                        report=lambda text: print(text, flush=True),
+                        context=_station_context(config_path, config))
+    print(f"Überträgt Fotos an {config.station.server}", flush=True)
+    while True:
+        try:
+            busy = uploader.step()
+            uploader.write()
+        except Exception:  # die Übertragung darf nie stehen bleiben
+            traceback.print_exc()
+            time.sleep(2)
+            continue
+        if not busy:
+            time.sleep(1)
+
+
+def _status_page(args) -> None:
+    config_path = Path(args.config)
+    config = load_config(config_path)
+    data = station_folder(config_path)
+    # nur an diesem Rechner erreichbar: Die Station bietet dem Netz nichts an
+    uvicorn.run(status_app(data), host="127.0.0.1", port=config.server.port, log_level="warning")
+
+
+def _station(args) -> None:
+    config_path = Path(args.config).resolve()
+    config = _station_config(config_path)
+    port = config.server.port
+    if not _port_is_free(port):
+        raise UsageError(f"Anschluss {port} ist belegt. Läuft hier schon die Station oder die Fotowand?")
+    data = station_folder(config_path)
+    lock = hold(data, "station")
+    (data / "eingang").mkdir(parents=True, exist_ok=True)
+    base = [sys.executable, "-m", "fotowand"]
+    with_cards = cards_enabled(config)
+    parts = {
+        "uebertragung": [*base, "uebertragung", "--config", str(config_path)],
+        "statusseite": [*base, "statusseite", "--config", str(config_path)],
+    }
+    if with_cards:
+        parts["karte"] = [*base, "karte", "--station", "--config", str(config_path)]
+    supervisor = Supervisor(
+        parts, data / "logs", report=lambda text: print(f"{datetime.now():%H:%M:%S} {text}", flush=True),
+    )
+
+    def stop_signal(*_):
+        raise KeyboardInterrupt
+
+    for name in ("SIGTERM", "SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop_signal)
+
+    page = f"http://localhost:{port}/karte"
+    print("Einlese-Station läuft. Beenden mit Strg+C.")
+    print(f"Fotos gehen an die Fotowand: {config.station.server}")
+    if not config.station.server.startswith("https://"):
+        print("Nicht verschlüsselt: nur in einem eigenen Netz verwenden.")
+    print(f"Statusseite für Fotografen: {page}")
+    print(f"Fotos von Hand hier hineinkopieren: {data / 'eingang'}")
+    if with_cards:
+        if config.karte.ab:
+            print(f"Von Speicherkarten werden nur Fotos ab {config.karte.ab} kopiert.")
+    elif config.karte.aktiv:
+        print("Speicherkarten werden nur unter Windows erkannt.")
+    print("Übertragene Fotos bleiben als Sicherung hier liegen:", data / "uebertragen", flush=True)
+    keep_awake()
+    windows.quiet_console(minimize=False)
+    open_page = config.karte.statusseite_oeffnen
+    try:
+        while True:
+            supervisor.step()
+            if open_page and _answers(page):
+                open_page = False
+                if windows.open_status_page(page, data / "edge-profil"):
+                    windows.quiet_console(minimize=True)
+                else:
+                    print(f"Statusseite bitte selbst im Browser öffnen: {page}", flush=True)
+            time.sleep(1)
+    finally:
+        supervisor.stop()
+        lock.close()
 
 
 def _card_check(args) -> None:
@@ -256,18 +371,52 @@ def _port_is_free(port: int) -> bool:
     return True
 
 
-def _answers(url: str) -> bool:
+def _answers(url: str, context=None) -> bool:
     try:
-        with urllib.request.urlopen(url, timeout=1):
+        with urllib.request.urlopen(url, timeout=1, context=context):
             return True
     except OSError:
         return False
+
+
+def _certificate(args) -> None:
+    """Stammzertifikat anlegen und den Ordner für den USB-Stick schreiben."""
+    config_path = Path(args.config).resolve()
+    addresses = [address for _, address in lan_addresses()]
+    folder = zertifikat.folder_of(config_path)
+    if args.neu or not zertifikat.root_file(config_path).exists():
+        zertifikat.create_root(folder, addresses)
+        print("Neues Zertifikat erstellt.")
+    else:
+        print("Das vorhandene Zertifikat wird weiter verwendet (neu erstellen mit --neu).")
+    zertifikat.server_files(config_path, addresses)
+    stick, mark = zertifikat.export(config_path)
+    print(f"Inhalt dieses Ordners auf den USB-Stick kopieren: {stick}")
+    print(f"Fingerabdruck (sha1) zum Vergleichen: {mark}")
+    print(f"NIE weitergeben: {folder / 'fotowand-ca.key'} und {folder / 'server.key'}")
+    if not load_config(config_path).server.verschluesselt:
+        print("Zum Einschalten in config.toml unter [server]: verschluesselt = true")
+
+
+def _tls(config_path: Path, config) -> tuple[Path, Path] | None:
+    """Zertifikat und Schlüssel, falls eingeschaltet. Fehlt etwas, startet nichts unverschlüsselt."""
+    if not config.server.verschluesselt:
+        return None
+    addresses = [address for _, address in lan_addresses()]
+    files = zertifikat.server_files(config_path, addresses)
+    for address in zertifikat.uncovered(config_path, addresses):
+        print(f"Achtung: Das Zertifikat gilt nicht für {address}. Wird diese Adresse gebraucht: "
+              "fotowand zertifikat --neu und an allen Geräten neu installieren.", flush=True)
+    return files
 
 
 def _start(args) -> None:
     config_path = Path(args.config).resolve()
     config = load_config(config_path)
     port = config.server.port
+    tls = _tls(config_path, config)
+    scheme = "https" if tls else "http"
+    context = zertifikat.client_context(zertifikat.root_file(config_path)) if tls else None
     if not _port_is_free(port):
         raise UsageError(f"Anschluss {port} ist belegt. Läuft die Fotowand schon in einem anderen Fenster?")
     data = data_folder(config_path, config)
@@ -293,8 +442,10 @@ def _start(args) -> None:
 
     print("Fotowand läuft. Beenden mit Strg+C.")
     print(f"Fotos hier hineinkopieren: {data / 'eingang'}")
-    _print_addresses(port)
-    page = f"http://localhost:{port}/karte"
+    _print_addresses(port, scheme)
+    if not tls:
+        print("Nicht verschlüsselt: nur in einem eigenen Netz verwenden.")
+    page = f"{scheme}://localhost:{port}/karte"
     if with_cards:
         print(f"Statusseite für Fotografen: {page}")
         if config.karte.ab:
@@ -308,7 +459,7 @@ def _start(args) -> None:
     try:
         while True:
             supervisor.step()
-            if open_page and _answers(page):
+            if open_page and _answers(page, context):
                 open_page = False
                 if windows.open_status_page(page, data / "edge-profil"):
                     # Mit zufälliger PIN muss das Fenster lesbar bleiben
@@ -326,16 +477,21 @@ def _serve(args) -> None:
     config = load_config(config_path)
     port = args.port or config.server.port
     lock = hold(data_folder(config_path, config), "server")
+    tls = _tls(config_path, config)
+    scheme = "https" if tls else "http"
     app = create_app(config_path, pin=os.environ.get("FOTOWAND_PIN"))
     if args.host == "0.0.0.0":
-        _print_addresses(port)
+        _print_addresses(port, scheme)
     else:
-        print(f"Display 1: http://{args.host}:{port}/display")
-        print(f"Display 2: http://{args.host}:{port}/display?ort=2")
-        print(f"Regie: http://{args.host}:{port}/regie")
+        print(f"Display 1: {scheme}://{args.host}:{port}/display")
+        print(f"Display 2: {scheme}://{args.host}:{port}/display?ort=2")
+        print(f"Regie: {scheme}://{args.host}:{port}/regie")
     print(f"PIN für die Regie: {app.state.pin}", flush=True)
     with lock:
-        uvicorn.run(app, host=args.host, port=port, log_level="warning")
+        certificate, key = tls or (None, None)
+        uvicorn.run(
+            app, host=args.host, port=port, log_level="warning", ssl_certfile=certificate, ssl_keyfile=key,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -373,10 +529,20 @@ def main(argv: list[str] | None = None) -> int:
     for name, run, text in (
         ("karte", _card, "Speicherkarten erkennen und kopieren"),
         ("kartentest", _card_check, "Kartenleser prüfen, ohne etwas zu kopieren"),
+        ("station", _station, "Einlese-Station starten: Karten kopieren und an die Fotowand schicken"),
+        ("uebertragung", _transfer, "Teil der Station: Fotos an die Fotowand schicken"),
+        ("statusseite", _status_page, "Teil der Station: Statusseite für Fotografen"),
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument("--config", default=str(ROOT / "config.toml"))
+        if name == "karte":
+            command.add_argument("--station", action="store_true", help="als Teil der Einlese-Station")
         command.set_defaults(run=run)
+
+    certificate = commands.add_parser("zertifikat", help="Zertifikat für die Verschlüsselung und USB-Stick erstellen")
+    certificate.add_argument("--config", default=str(ROOT / "config.toml"))
+    certificate.add_argument("--neu", action="store_true", help="neu erstellen; alle Geräte brauchen dann den neuen Stick")
+    certificate.set_defaults(run=_certificate)
 
     server = commands.add_parser("server", help="Fotowand starten (Anzeige und Regie)")
     server.add_argument("--config", default=str(ROOT / "config.toml"))
@@ -392,7 +558,7 @@ def main(argv: list[str] | None = None) -> int:
         code = args.run(args)
     except KeyboardInterrupt:
         return 0
-    except (UsageError, ConfigError, AlreadyRunning) as error:
+    except (UsageError, ConfigError, AlreadyRunning, zertifikat.CertificateError) as error:
         print(error, file=sys.stderr)
         return 2
     return code or 0
